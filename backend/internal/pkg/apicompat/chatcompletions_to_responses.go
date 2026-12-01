@@ -25,7 +25,7 @@ func ChatCompletionsToResponses(req *ChatCompletionsRequest) (*ResponsesRequest,
 // request without changing an explicit token limit. The legacy floor argument is ignored.
 func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, _ int) (*ResponsesRequest, error) {
 	reasoningEffort := chatCompletionsReasoningEffort(req)
-	if err := openai.ValidateGPT61SolReasoningEffort(req.Model, reasoningEffort); err != nil {
+	if err := openai.ValidateGPT61ReasoningEffort(req.Model, reasoningEffort); err != nil {
 		return nil, err
 	}
 	input, err := convertChatMessagesToResponsesInput(req.Messages)
