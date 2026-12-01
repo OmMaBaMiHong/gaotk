@@ -1643,8 +1643,10 @@ func (s *GatewayService) resolveCompositeModelOwnership(ctx context.Context, gro
 
 	platforms := make(map[string]struct{})
 	ownership := CompositeModelOwnership{}
-	for _, account := range accounts {
-		if explicitModelMappingClaims(account, model) {
+	for i := range accounts {
+		account := &accounts[i]
+		ownership.ChatModelPool = ownership.ChatModelPool || compositeChatAccountClaimsModel(account, model)
+		if explicitModelMappingClaims(*account, model) {
 			platforms[account.Platform] = struct{}{}
 			ownership.OpenAIGatewayOAuthClaimed = ownership.OpenAIGatewayOAuthClaimed ||
 				(account.IsOAuth() && domain.UsesOpenAIGateway(account.Platform))

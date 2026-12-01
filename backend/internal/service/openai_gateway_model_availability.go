@@ -63,8 +63,7 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 		diag.HasAccountsInPool = true
 		if modelPool {
 			account := &accounts[i]
-			if openAIAccountMatchesRoutingPlatform(ctx, account, platform) &&
-				account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityChatCompletions) {
+			if openAIAccountMatchesRoutingPlatform(ctx, account, platform) {
 				diag.HasModelSupport = true
 				return diag
 			}

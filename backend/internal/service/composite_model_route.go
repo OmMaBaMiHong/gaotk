@@ -26,17 +26,28 @@ const (
 	CompositeRouteSourceAccount  = "account_model"
 )
 
-// CompositeModelOwnership identifies the concrete provider that exposes a
-// public model through an account-level exact mapping.
+// CompositeModelOwnership describes the group's account claims for a public model.
 type CompositeModelOwnership struct {
 	TargetPlatform string
 	Matched        bool
 	Ambiguous      bool
+	// ChatModelPool indicates that a compatible API-key account maps this model.
+	ChatModelPool bool
 	// OpenAIGatewayOAuthClaimed 表示声明方中含 OpenAI 网关族平台的 OAuth /
 	// setup-token 凭据。歧义请求无法解析平台，会落到默认的 Anthropic 网关
 	// handler：Anthropic / Gemini / Antigravity 的 OAuth 在那里有原生或兼容
 	// 转发，API Key 上游可能兼容多种格式，唯独这类凭据只能走 OpenAI 网关。
 	OpenAIGatewayOAuthClaimed bool
+}
+
+// compositeChatAccountClaimsModel is shared by route discovery and account selection.
+func compositeChatAccountClaimsModel(account *Account, model string) bool {
+	if account == nil || account.Type != AccountTypeAPIKey || model == "" ||
+		!account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityChatCompletions) {
+		return false
+	}
+	mapped, matches := account.ResolveMappedModel(model)
+	return matches && strings.TrimSpace(mapped) != ""
 }
 
 type CompositeModelOwnershipResolver func(context.Context, int64, string) (CompositeModelOwnership, error)
@@ -55,7 +66,7 @@ type CompositeModelRoute struct {
 	MatchType      string    `json:"match_type"`
 	TargetPlatform string    `json:"target_platform"`
 	UpstreamModel  string    `json:"upstream_model"`
-	ModelPool      bool      `json:"model_pool"`
+	ModelPool      bool      `json:"model_pool"` // Legacy admin field. Routing uses the group's account mappings.
 	Endpoint       string    `json:"endpoint"`
 	Priority       int       `json:"priority"`
 	Enabled        bool      `json:"enabled"`

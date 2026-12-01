@@ -118,9 +118,14 @@ func (r *CompositeRouteResolver) Resolve(ctx context.Context, groupID int64, mod
 				upstreamModel = model
 			}
 			platform := route.TargetPlatform
-			modelPool := route.ModelPool && endpoint == CompositeRouteEndpointChatCompletions
+			modelPool := false
+			if endpoint == CompositeRouteEndpointChatCompletions && upstreamModel == model &&
+				domain.UsesOpenAIGateway(platform) && r.modelOwnershipResolver != nil {
+				ownership, err := r.modelOwnershipResolver(ctx, groupID, model)
+				modelPool = err == nil && ownership.ChatModelPool
+			}
 			if modelPool {
-				platform, upstreamModel = PlatformOpenAI, model
+				platform = PlatformOpenAI
 			}
 			return CompositeRouteDecision{
 				Matched:        true,
@@ -144,6 +149,13 @@ func (r *CompositeRouteResolver) Resolve(ctx context.Context, groupID int64, mod
 			if _, detectable := DetectModelPlatform(model); !detectable {
 				return decision, fmt.Errorf("resolve account model ownership: %w", err)
 			}
+		} else if endpoint == CompositeRouteEndpointChatCompletions && ownership.ChatModelPool {
+			decision.Matched = true
+			decision.ModelPool = true
+			decision.Source = CompositeRouteSourceAccount
+			decision.TargetPlatform = PlatformOpenAI
+			decision.UpstreamModel = model
+			return decision, nil
 		} else if ownership.Ambiguous {
 			decision.Reason = CompositeRouteReasonAmbiguous
 			// 未解析的请求由下游 handler 按模型名前缀兜底选平台；只有兜底落在

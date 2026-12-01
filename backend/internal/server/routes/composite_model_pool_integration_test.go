@@ -36,6 +36,19 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+type modelPoolChannelRepo struct {
+	service.ChannelRepository
+	channel service.Channel
+}
+
+func (r modelPoolChannelRepo) ListAll(context.Context) ([]service.Channel, error) {
+	return []service.Channel{r.channel}, nil
+}
+
+func (r modelPoolChannelRepo) GetGroupPlatforms(context.Context, []int64) (map[int64]string, error) {
+	return map[int64]string{r.channel.GroupIDs[0]: service.PlatformComposite}, nil
+}
+
 func TestCompositeModelPoolSingleKeyRoutingAndBilling(t *testing.T) {
 	ctx := context.Background()
 	gin.SetMode(gin.TestMode)
@@ -44,7 +57,8 @@ func TestCompositeModelPoolSingleKeyRoutingAndBilling(t *testing.T) {
 	rdb := redis.NewClient(&redis.Options{Addr: redisFixture.Addr()})
 	t.Cleanup(func() { require.NoError(t, rdb.Close()) })
 
-	const publicModel = "glm-5.3"
+	const publicModel = "glm-5.3-flash"
+	const qiniuModel = "z-ai/" + publicModel
 	const startingBalance = 5.0
 	group := client.Group.Create().SetName("Model pool acceptance").SetPlatform(service.PlatformComposite).
 		SetRateMultiplier(1).SetModelAllowlist(domain.GroupModelAllowlist{Enabled: true, Models: []string{publicModel}}).SaveX(ctx)
@@ -67,10 +81,11 @@ func TestCompositeModelPoolSingleKeyRoutingAndBilling(t *testing.T) {
 			}).
 			SetExtra(map[string]any{openai_compat.ExtraKeyResponsesSupported: false}).SaveX(ctx)
 	}
-	qiniu := newAccount("qiniu", service.PlatformOpenAI, "z-ai/glm-5.3", 20, group)
+	qiniu := newAccount("qiniu", service.PlatformOpenAI, qiniuModel, 20, group)
 	openCode := newAccount("opencode", service.PlatformOpenCodeGo, publicModel, 21, group)
 	newAccount("unmapped", service.PlatformOpenAI, "", 0, group)
 	newAccount("other", service.PlatformOpenCodeGo, publicModel, 0, otherGroup)
+	newAccount("unpriced", service.PlatformZhipu, publicModel, 0, group)
 
 	routeRepo := repository.NewCompositeModelRouteRepository(client)
 	route := &service.CompositeModelRoute{
@@ -82,6 +97,7 @@ func TestCompositeModelPoolSingleKeyRoutingAndBilling(t *testing.T) {
 	route.ModelPool = false
 	require.NoError(t, routeRepo.Update(ctx, route, nil))
 	require.True(t, route.ModelPool, "legacy admin updates preserve the pool mode")
+	require.NoError(t, routeRepo.Delete(ctx, route.ID))
 
 	cfg := &config.Config{RunMode: config.RunModeStandard}
 	cfg.Gateway.MaxBodySize = 2 << 20
@@ -111,25 +127,49 @@ func TestCompositeModelPoolSingleKeyRoutingAndBilling(t *testing.T) {
 	concurrency := service.NewConcurrencyService(repository.NewConcurrencyCache(rdb, 5, 5))
 	upstream := &modelPoolUpstream{
 		t:      t,
-		models: map[int64]string{qiniu.ID: "z-ai/glm-5.3", openCode.ID: publicModel},
+		models: map[int64]string{qiniu.ID: qiniuModel, openCode.ID: publicModel},
 	}
 	rateLimit := service.NewRateLimitService(accountRepo, usageRepo, cfg, nil, nil)
 	billing := service.NewBillingService(cfg, nil)
+	inputPrice, outputPrice := 0.000002, 0.000006
+	channels := service.NewChannelService(modelPoolChannelRepo{channel: service.Channel{
+		ID: 7, Name: "Restricted plan pricing", Status: service.StatusActive, GroupIDs: []int64{group.ID},
+		RestrictModels: true, BillingModelSource: service.BillingModelSourceRequested,
+		ModelPricing: []service.ChannelModelPricing{
+			{Platform: service.PlatformOpenAI, Models: []string{publicModel}, InputPrice: &inputPrice, OutputPrice: &outputPrice},
+			{Platform: service.PlatformOpenCodeGo, Models: []string{publicModel}, InputPrice: &inputPrice, OutputPrice: &outputPrice},
+		},
+	}}, groupRepo, nil, nil, nil)
 	sticky := repository.NewGatewayCache(rdb)
 	gateway := service.NewOpenAIGatewayService(accountRepo, usageRepo, repository.NewUsageBillingRepository(client, db),
 		userRepo, subRepo, nil, sticky, cfg, nil, concurrency, billing, rateLimit,
 		billingCache, upstream, service.NewDeferredService(accountRepo, nil, time.Second), nil, nil,
-		nil, nil, nil, nil, quotaRepo)
+		service.NewModelPricingResolver(channels, billing), channels, nil, nil, quotaRepo)
 	t.Cleanup(gateway.CloseOpenAIWSPool)
+	compositeResolver := service.NewCompositeRouteResolver(routeRepo)
+	nativeGateway := service.NewGatewayService(accountRepo, groupRepo, nil, nil, nil, nil, nil, nil, cfg, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, channels, nil, compositeResolver, nil, nil)
+	decision, err := compositeResolver.Resolve(ctx, group.ID, publicModel, service.CompositeRouteEndpointChatCompletions)
+	require.NoError(t, err)
+	require.True(t, decision.ModelPool, "eligible group accounts form the pool without a model route")
+	singleAccount, err := compositeResolver.Resolve(ctx, otherGroup.ID, publicModel, service.CompositeRouteEndpointChatCompletions)
+	require.NoError(t, err)
+	require.True(t, singleAccount.ModelPool, "a group can serve a model with just one mapped account")
 	handlerSet := &handler.Handlers{
-		Gateway:       &handler.GatewayHandler{},
+		Gateway:       handler.NewGatewayHandler(nativeGateway, gateway, nil, nil, nil, concurrency, billingCache, nil, keySvc, nil, nil, nil, nil, cfg, nil),
 		OpenAIGateway: handler.NewOpenAIGatewayHandler(gateway, concurrency, billingCache, keySvc, nil, nil, nil, nil, cfg),
 	}
 	router := gin.New()
 	subscriptions := service.NewSubscriptionService(groupRepo, subRepo, billingCache, client, cfg)
 	t.Cleanup(subscriptions.Stop)
 	RegisterGatewayRoutes(router, handlerSet, middleware.NewAPIKeyAuthMiddleware(keySvc, subscriptions, cfg),
-		keySvc, subscriptions, nil, nil, service.NewCompositeRouteResolver(routeRepo), cfg)
+		keySvc, subscriptions, nil, nil, compositeResolver, cfg)
+	list := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	list.Header.Set("Authorization", "Bearer "+key)
+	models := httptest.NewRecorder()
+	router.ServeHTTP(models, list)
+	require.Equal(t, http.StatusOK, models.Code, models.Body.String())
+	require.Equal(t, 1, len(gjson.Get(models.Body.String(), `data.#(id=="glm-5.3-flash")#`).Array()))
 
 	var walletCost, subscriptionCost float64
 	var subscriptionID int64
@@ -140,7 +180,7 @@ func TestCompositeModelPoolSingleKeyRoutingAndBilling(t *testing.T) {
 		upstream.limitedAccountID = limitedAccountID
 		upstream.requestName = name
 		request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions",
-			strings.NewReader(fmt.Sprintf(`{"model":"glm-5.3","messages":[{"role":"user","content":"acceptance"}],"stream":%t}`, stream)))
+			strings.NewReader(fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"acceptance"}],"stream":%t}`, publicModel, stream)))
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Authorization", "Bearer "+key)
 		request.Header.Set("X-Session-Id", name)
@@ -157,8 +197,8 @@ func TestCompositeModelPoolSingleKeyRoutingAndBilling(t *testing.T) {
 		router.ServeHTTP(rec, request)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		if stream {
-			require.Contains(t, rec.Body.String(), `"model":"glm-5.3"`)
-			require.NotContains(t, rec.Body.String(), "z-ai/glm-5.3")
+			require.Contains(t, rec.Body.String(), fmt.Sprintf(`"model":%q`, publicModel))
+			require.NotContains(t, rec.Body.String(), qiniuModel)
 			require.Contains(t, rec.Body.String(), "data: [DONE]")
 		} else {
 			require.Equal(t, publicModel, gjson.Get(rec.Body.String(), "model").String())
@@ -181,7 +221,8 @@ func TestCompositeModelPoolSingleKeyRoutingAndBilling(t *testing.T) {
 		require.Equal(t, publicModel, log.Model)
 		require.Equal(t, 17, log.InputTokens)
 		require.Equal(t, 3, log.OutputTokens)
-		require.Positive(t, log.ActualCost)
+		require.Equal(t, int64(7), *log.ChannelID)
+		require.InDelta(t, 17*inputPrice+3*outputPrice, log.ActualCost, 1e-8)
 		var entries int
 		require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM usage_billing_dedup WHERE api_key_id = $1 AND request_id = $2", apiKey.ID, requestID).Scan(&entries))
 		require.Equal(t, 1, entries)
@@ -245,7 +286,7 @@ func TestCompositeModelPoolSingleKeyRoutingAndBilling(t *testing.T) {
 	client.Account.UpdateOneID(qiniu.ID).SetRateLimitResetAt(time.Now().Add(time.Minute)).SaveX(ctx)
 	upstream.attempts = nil
 	request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions",
-		strings.NewReader(`{"model":"glm-5.3","messages":[{"role":"user","content":"both cooling"}]}`))
+		strings.NewReader(fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"both cooling"}]}`, publicModel)))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+key)
 	rec := httptest.NewRecorder()
@@ -254,7 +295,11 @@ func TestCompositeModelPoolSingleKeyRoutingAndBilling(t *testing.T) {
 	require.Empty(t, upstream.attempts)
 	require.InDelta(t, walletCost+subscriptionCost, client.APIKey.GetX(ctx, apiKey.ID).QuotaUsed, 1e-8)
 
-	wantRows := healthyRequests + 6
+	added := newAccount("new-supplier", service.PlatformOpenAI, qiniuModel, 20, group)
+	upstream.models[added.ID] = qiniuModel
+	run("new-supplier-in-existing-group", false, 0, added.ID)
+
+	wantRows := healthyRequests + 7
 	require.Equal(t, wantRows, client.UsageLog.Query().Where(usagelog.APIKeyIDEQ(apiKey.ID)).CountX(ctx))
 	t.Logf("one key, %d usage rows, wallet %.8f USD, subscription %.8f USD", wantRows, walletCost, subscriptionCost)
 }

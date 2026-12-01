@@ -482,22 +482,31 @@ func TestCompositeRouteResolverExplicitRoutesCoverBucketTwoProviders(t *testing.
 	}
 }
 
-func TestCompositeModelPoolUsesPublicModelForChatOnly(t *testing.T) {
+func TestCompositeModelPoolDiscoveryUsesGroupAccountsForChatOnly(t *testing.T) {
 	var route CompositeModelRoute
 	require.NoError(t, json.Unmarshal([]byte(`{
 		"group_id": 24, "public_model": "glm-5.3", "match_type": "exact",
-		"target_platform": "opencode_go", "upstream_model": "legacy-glm", "endpoint": "any",
-		"enabled": true, "model_pool": true
+		"target_platform": "opencode_go", "upstream_model": "glm-5.3", "endpoint": "any",
+		"enabled": true
 	}`), &route))
 	resolver := NewCompositeRouteResolver(&compositeRouteRepoStub{routes: []CompositeModelRoute{route}})
-	for _, tc := range []struct{ endpoint, platform, model string }{
-		{CompositeRouteEndpointChatCompletions, PlatformOpenAI, "glm-5.3"},
-		{CompositeRouteEndpointMessages, PlatformOpenCodeGo, "legacy-glm"},
+	resolver.SetModelOwnershipResolver(func(_ context.Context, groupID int64, model string) (CompositeModelOwnership, error) {
+		require.Equal(t, route.GroupID, groupID)
+		return CompositeModelOwnership{ChatModelPool: model == route.PublicModel || model == "new-vendor-model"}, nil
+	})
+	for _, tc := range []struct {
+		endpoint, requested, platform string
+		pool                          bool
+	}{
+		{CompositeRouteEndpointChatCompletions, route.PublicModel, PlatformOpenAI, true},
+		{CompositeRouteEndpointChatCompletions, "new-vendor-model", PlatformOpenAI, true},
+		{CompositeRouteEndpointMessages, route.PublicModel, PlatformOpenCodeGo, false},
 	} {
-		decision, err := resolver.Resolve(context.Background(), route.GroupID, route.PublicModel, tc.endpoint)
+		decision, err := resolver.Resolve(context.Background(), route.GroupID, tc.requested, tc.endpoint)
 		require.NoError(t, err)
 		require.True(t, decision.Matched)
 		require.Equal(t, tc.platform, decision.TargetPlatform)
-		require.Equal(t, tc.model, decision.UpstreamModel)
+		require.Equal(t, tc.requested, decision.UpstreamModel)
+		require.Equal(t, tc.pool, decision.ModelPool)
 	}
 }

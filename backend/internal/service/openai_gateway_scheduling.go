@@ -387,14 +387,11 @@ func isOpenAICompatibleAccountEligibleForRequestBeforeProfit(ctx context.Context
 }
 
 func openAIAccountMatchesRoutingPlatform(ctx context.Context, account *Account, platform string) bool {
-	if !account.IsOpenAICompatible() {
-		return false
-	}
 	if CompositeModelPoolFromContext(ctx) {
 		publicModel, _ := RequestedPublicModelFromContext(ctx)
-		return account.Type == AccountTypeAPIKey && explicitModelMappingClaims(*account, publicModel)
+		return compositeChatAccountClaimsModel(account, publicModel)
 	}
-	return account.Platform == NormalizeOpenAICompatiblePlatform(platform)
+	return account.IsOpenAICompatible() && account.Platform == NormalizeOpenAICompatiblePlatform(platform)
 }
 
 var compositeModelPoolPlatforms = domain.PlatformIDsWhere(func(spec domain.PlatformSpec) bool {
@@ -411,7 +408,7 @@ func openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx context.Con
 	// enforce ownership before any priority/sticky/transport consideration; a
 	// non-owner would forward the raw public alias and get model_not_found or
 	// hit an unrelated same-name upstream model.
-	if source, ok := CompositeRouteSourceFromContext(ctx); ok && source == CompositeRouteSourceAccount {
+	if source, ok := CompositeRouteSourceFromContext(ctx); ok && source == CompositeRouteSourceAccount && !CompositeModelPoolFromContext(ctx) {
 		if publicModel, modelOK := RequestedPublicModelFromContext(ctx); modelOK && !explicitModelMappingClaims(*account, publicModel) {
 			return "account_model_not_owned"
 		}

@@ -49,7 +49,7 @@ func TestResolveCompositeModelOwnershipKeepsProviderAccountsIsolated(t *testing.
 	require.Equal(t, CompositeModelOwnership{TargetPlatform: PlatformOpenAI, Matched: true}, openAIOwnership)
 }
 
-// Scenario: 通配符和空映射不声明所有权
+// Scenario: 通配符和空映射不声明单一平台所有权
 func TestResolveCompositeModelOwnershipRequiresNonEmptyExactMappings(t *testing.T) {
 	groupID := int64(7)
 	repo := &compositeOwnershipAccountRepo{
@@ -121,15 +121,30 @@ func TestResolveCompositeModelOwnershipFlagsOpenAIGatewayOAuthClaimants(t *testi
 
 	withOAuth, err := svc.resolveCompositeModelOwnership(context.Background(), groupID, "gpt-6-astra")
 	require.NoError(t, err)
-	require.Equal(t, CompositeModelOwnership{Ambiguous: true, OpenAIGatewayOAuthClaimed: true}, withOAuth)
+	require.Equal(t, CompositeModelOwnership{Ambiguous: true, ChatModelPool: true, OpenAIGatewayOAuthClaimed: true}, withOAuth)
 
 	apiKeyOnly, err := svc.resolveCompositeModelOwnership(context.Background(), groupID, "apikey-only")
 	require.NoError(t, err)
-	require.Equal(t, CompositeModelOwnership{Ambiguous: true}, apiKeyOnly)
+	require.Equal(t, CompositeModelOwnership{Ambiguous: true, ChatModelPool: true}, apiKeyOnly)
 
 	anthropicFamily, err := svc.resolveCompositeModelOwnership(context.Background(), groupID, "claude-opus-4-8")
 	require.NoError(t, err)
 	require.Equal(t, CompositeModelOwnership{Ambiguous: true}, anthropicFamily)
+}
+
+func TestCompositeChatPoolUsesAccountMapping(t *testing.T) {
+	account := &Account{
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"model_mapping": map[string]any{"vendor-*": "provider-model", "vendor-disabled": ""},
+		},
+	}
+	require.True(t, compositeChatAccountClaimsModel(account, "vendor-new-release"))
+	require.False(t, compositeChatAccountClaimsModel(account, "vendor-disabled"))
+	require.False(t, compositeChatAccountClaimsModel(account, "unknown-model"))
+	account.Credentials = nil
+	require.False(t, compositeChatAccountClaimsModel(account, "vendor-new-release"))
 }
 
 func TestNewGatewayServiceWiresCompositeModelOwnershipResolver(t *testing.T) {

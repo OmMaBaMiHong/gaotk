@@ -43,14 +43,16 @@ Each route belongs to one composite group and contains:
   model is reused.
 - `endpoint`: `any`, `messages`, `count_tokens`, `responses`,
   `chat_completions`, `embeddings`, `images`, or `gemini`.
-- `model_pool`: optional boolean. Chat Completions can select among accounts
-  that explicitly map the public model. Defaults to false.
+- `model_pool`: retained in the admin API for saved route records. Chat
+  Completions discovers the pool from the group's accounts.
 - `priority`: lower values win after match specificity.
 - `enabled`: disabled routes are ignored by runtime resolution but remain
   visible to admins.
 
-Resolution order is explicit route first, then built-in detection. When more
-than one explicit route matches, exact matches beat prefix matches,
+Explicit routes take precedence for model rewrites and protocol-specific
+destinations. Chat Completions resolves same-model routes from the group's
+accounts. Account model ownership and built-in detection handle other
+requests. When more than one explicit route matches, exact matches beat prefix matches,
 endpoint-specific routes beat `any`, longer prefixes beat shorter prefixes,
 then lower `priority`, then lower route id.
 
@@ -72,13 +74,12 @@ the route's upstream model is applied before channel/account mapping. Subsequent
 turns can repeat or omit the public model. Changing it requires reconnecting so
 the gateway can resolve the route and select an account again.
 
-## Pool a model across Chat Completions providers
+## Schedule the same model across Chat Completions accounts
 
-On an existing exact route, set `model_pool: true` using the admin route API.
-Use `endpoint: chat_completions` to scope the route to that endpoint, or keep
-`any` to use the existing target and model on the other endpoints. Add each
-OpenAI-compatible API-key account to the Composite group and map the same
-public model in each account's `model_mapping`.
+Assign Chat Completions-compatible API-key accounts to the Composite group.
+Each account can claim the same public model through its account model
+mapping. The group's accounts are the pool, including when the model has one
+eligible account. The same public model is listed once.
 
 | Account platform | Public model | Account upstream model |
 | --- | --- | --- |
@@ -89,9 +90,10 @@ A new session uses weighted account scheduling. Account priority contributes
 to the score, along with load and health. The pool reuses session affinity and
 account cooldowns. A retryable error before output, including HTTP 429, can
 switch to another eligible account within the group. The account mapping
-supplies the upstream model. Billing and platform quota are attributed to the
-selected account's platform. Set `model_pool: false` to use the configured
-single-platform route again.
+supplies the upstream model. Channel pricing, billing, and platform quota use
+the selected account's platform. Explicit routes that translate a public
+alias to a different model still use the configured destination. Native
+protocol endpoints follow their existing protocol routing.
 
 ## Built-In Detection
 
