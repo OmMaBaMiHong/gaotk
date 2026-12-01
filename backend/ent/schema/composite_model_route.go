@@ -66,6 +66,8 @@ func (CompositeModelRoute) Fields() []ent.Field {
 		field.Int("priority").
 			Default(100).
 			Comment("Lower values win within the same match strength."),
+		field.Bool("model_pool").Default(false).
+			Comment("Schedule chat completions among accounts claiming the public model."),
 		field.Bool("enabled").
 			Default(true),
 		field.String("notes").

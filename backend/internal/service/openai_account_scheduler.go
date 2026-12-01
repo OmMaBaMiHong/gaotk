@@ -531,7 +531,7 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 		clearBinding()
 		return nil, false, nil
 	}
-	if shouldClearStickySession(account, req.RequestedModel) || account.Platform != NormalizeOpenAICompatiblePlatform(req.Platform) || !account.IsOpenAICompatible() || !account.IsSchedulable() {
+	if shouldClearStickySession(account, req.RequestedModel) || !openAIAccountMatchesRoutingPlatform(ctx, account, req.Platform) || !account.IsSchedulable() {
 		clearBinding()
 		return nil, false, nil
 	}
@@ -1043,6 +1043,9 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAIAccountLoadPlan(
 	plan.candidates = candidates
 
 	plan.topK = s.service.openAIWSLBTopKForRequest(ctx)
+	if CompositeModelPoolFromContext(ctx) {
+		plan.topK = max(2, plan.topK)
+	}
 	if plan.topK > len(candidates) {
 		plan.topK = len(candidates)
 	}
@@ -1450,7 +1453,7 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 			filterStats.exclude("not_schedulable")
 			continue
 		}
-		if account.Platform != NormalizeOpenAICompatiblePlatform(req.Platform) || !account.IsOpenAICompatible() {
+		if !openAIAccountMatchesRoutingPlatform(ctx, account, req.Platform) {
 			filterStats.exclude("platform_mismatch")
 			continue
 		}
@@ -1816,10 +1819,17 @@ func (s *defaultOpenAIAccountScheduler) isAccountRequestCompatibleReason(ctx con
 	if req.RequestedModel != "" && !supportsOpenAIRequestModel(account, req.RequestedModel, req.RequireCompact) {
 		return false, "model_not_supported"
 	}
-	if req.GroupID != nil && s != nil && s.service != nil &&
-		s.service.needsUpstreamChannelRestrictionCheck(ctx, req.GroupID) &&
-		s.service.isUpstreamModelRestrictedByChannel(ctx, *req.GroupID, account, req.RequestedModel, req.RequireCompact) {
-		return false, "channel_upstream_restricted"
+	if req.GroupID != nil && s != nil && s.service != nil {
+		if CompositeModelPoolFromContext(ctx) {
+			ctx = WithResolvedTargetPlatform(ctx, account.Platform)
+			if s.service.isRequestedModelRestrictedByChannel(ctx, req.GroupID, req.RequestedModel) {
+				return false, "channel_requested_model_restricted"
+			}
+		}
+		if s.service.needsUpstreamChannelRestrictionCheck(ctx, req.GroupID) &&
+			s.service.isUpstreamModelRestrictedByChannel(ctx, *req.GroupID, account, req.RequestedModel, req.RequireCompact) {
+			return false, "channel_upstream_restricted"
+		}
 	}
 	if !accountSupportsOpenAICapabilities(account, req.RequiredCapability, req.RequiredImageCapability) {
 		return false, "capability_mismatch"
@@ -2082,7 +2092,9 @@ func (s *OpenAIGatewayService) getOpenAIAccountScheduler(ctx context.Context) Op
 	if s == nil {
 		return nil
 	}
-	if !s.isOpenAIAdvancedSchedulerEnabled(ctx) {
+	// A model-pool route opts into weighted selection so healthy suppliers
+	// with different priorities can both receive requests.
+	if !CompositeModelPoolFromContext(ctx) && !s.isOpenAIAdvancedSchedulerEnabled(ctx) {
 		return nil
 	}
 	s.openaiSchedulerOnce.Do(func() {
@@ -2559,6 +2571,10 @@ func (s *OpenAIGatewayService) isOpenAIAccountTransportCompatible(account *Accou
 }
 
 func (s *OpenAIGatewayService) ReportOpenAIAccountScheduleResult(account *Account, model string, success bool, firstTokenMs *int, observedErr ...error) bool {
+	return s.ReportOpenAIAccountScheduleResultForRequest(context.Background(), account, model, success, firstTokenMs, observedErr...)
+}
+
+func (s *OpenAIGatewayService) ReportOpenAIAccountScheduleResultForRequest(ctx context.Context, account *Account, model string, success bool, firstTokenMs *int, observedErr ...error) bool {
 	if account == nil {
 		return false
 	}
@@ -2575,7 +2591,7 @@ func (s *OpenAIGatewayService) ReportOpenAIAccountScheduleResult(account *Accoun
 		s.openaiOAuth429RetryStartedAt.Delete(accountID)
 		s.clearOpenAIAccountModelTransientState(accountID, normalizeOpenAIAccountModelTransientModel(model))
 	}
-	scheduler := s.getOpenAIAccountScheduler(context.Background())
+	scheduler := s.getOpenAIAccountScheduler(ctx)
 	if scheduler == nil {
 		return healthTripped
 	}
@@ -2593,7 +2609,11 @@ func (s *OpenAIGatewayService) ObserveOpenAIAccountHealthFailure(ctx context.Con
 }
 
 func (s *OpenAIGatewayService) RecordOpenAIAccountSwitch() {
-	scheduler := s.getOpenAIAccountScheduler(context.Background())
+	s.RecordOpenAIAccountSwitchForRequest(context.Background())
+}
+
+func (s *OpenAIGatewayService) RecordOpenAIAccountSwitchForRequest(ctx context.Context) {
+	scheduler := s.getOpenAIAccountScheduler(ctx)
 	if scheduler == nil {
 		return
 	}

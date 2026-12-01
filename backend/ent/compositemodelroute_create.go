@@ -147,6 +147,20 @@ func (_c *CompositeModelRouteCreate) SetNillablePriority(v *int) *CompositeModel
 	return _c
 }
 
+// SetModelPool sets the "model_pool" field.
+func (_c *CompositeModelRouteCreate) SetModelPool(v bool) *CompositeModelRouteCreate {
+	_c.mutation.SetModelPool(v)
+	return _c
+}
+
+// SetNillableModelPool sets the "model_pool" field if the given value is not nil.
+func (_c *CompositeModelRouteCreate) SetNillableModelPool(v *bool) *CompositeModelRouteCreate {
+	if v != nil {
+		_c.SetModelPool(*v)
+	}
+	return _c
+}
+
 // SetEnabled sets the "enabled" field.
 func (_c *CompositeModelRouteCreate) SetEnabled(v bool) *CompositeModelRouteCreate {
 	_c.mutation.SetEnabled(v)
@@ -251,6 +265,10 @@ func (_c *CompositeModelRouteCreate) defaults() error {
 		v := compositemodelroute.DefaultPriority
 		_c.mutation.SetPriority(v)
 	}
+	if _, ok := _c.mutation.ModelPool(); !ok {
+		v := compositemodelroute.DefaultModelPool
+		_c.mutation.SetModelPool(v)
+	}
 	if _, ok := _c.mutation.Enabled(); !ok {
 		v := compositemodelroute.DefaultEnabled
 		_c.mutation.SetEnabled(v)
@@ -311,6 +329,9 @@ func (_c *CompositeModelRouteCreate) check() error {
 	}
 	if _, ok := _c.mutation.Priority(); !ok {
 		return &ValidationError{Name: "priority", err: errors.New(`ent: missing required field "CompositeModelRoute.priority"`)}
+	}
+	if _, ok := _c.mutation.ModelPool(); !ok {
+		return &ValidationError{Name: "model_pool", err: errors.New(`ent: missing required field "CompositeModelRoute.model_pool"`)}
 	}
 	if _, ok := _c.mutation.Enabled(); !ok {
 		return &ValidationError{Name: "enabled", err: errors.New(`ent: missing required field "CompositeModelRoute.enabled"`)}
@@ -380,6 +401,10 @@ func (_c *CompositeModelRouteCreate) createSpec() (*CompositeModelRoute, *sqlgra
 	if value, ok := _c.mutation.Priority(); ok {
 		_spec.SetField(compositemodelroute.FieldPriority, field.TypeInt, value)
 		_node.Priority = value
+	}
+	if value, ok := _c.mutation.ModelPool(); ok {
+		_spec.SetField(compositemodelroute.FieldModelPool, field.TypeBool, value)
+		_node.ModelPool = value
 	}
 	if value, ok := _c.mutation.Enabled(); ok {
 		_spec.SetField(compositemodelroute.FieldEnabled, field.TypeBool, value)
@@ -575,6 +600,18 @@ func (u *CompositeModelRouteUpsert) UpdatePriority() *CompositeModelRouteUpsert 
 // AddPriority adds v to the "priority" field.
 func (u *CompositeModelRouteUpsert) AddPriority(v int) *CompositeModelRouteUpsert {
 	u.Add(compositemodelroute.FieldPriority, v)
+	return u
+}
+
+// SetModelPool sets the "model_pool" field.
+func (u *CompositeModelRouteUpsert) SetModelPool(v bool) *CompositeModelRouteUpsert {
+	u.Set(compositemodelroute.FieldModelPool, v)
+	return u
+}
+
+// UpdateModelPool sets the "model_pool" field to the value that was provided on create.
+func (u *CompositeModelRouteUpsert) UpdateModelPool() *CompositeModelRouteUpsert {
+	u.SetExcluded(compositemodelroute.FieldModelPool)
 	return u
 }
 
@@ -790,6 +827,20 @@ func (u *CompositeModelRouteUpsertOne) AddPriority(v int) *CompositeModelRouteUp
 func (u *CompositeModelRouteUpsertOne) UpdatePriority() *CompositeModelRouteUpsertOne {
 	return u.Update(func(s *CompositeModelRouteUpsert) {
 		s.UpdatePriority()
+	})
+}
+
+// SetModelPool sets the "model_pool" field.
+func (u *CompositeModelRouteUpsertOne) SetModelPool(v bool) *CompositeModelRouteUpsertOne {
+	return u.Update(func(s *CompositeModelRouteUpsert) {
+		s.SetModelPool(v)
+	})
+}
+
+// UpdateModelPool sets the "model_pool" field to the value that was provided on create.
+func (u *CompositeModelRouteUpsertOne) UpdateModelPool() *CompositeModelRouteUpsertOne {
+	return u.Update(func(s *CompositeModelRouteUpsert) {
+		s.UpdateModelPool()
 	})
 }
 
@@ -1176,6 +1227,20 @@ func (u *CompositeModelRouteUpsertBulk) AddPriority(v int) *CompositeModelRouteU
 func (u *CompositeModelRouteUpsertBulk) UpdatePriority() *CompositeModelRouteUpsertBulk {
 	return u.Update(func(s *CompositeModelRouteUpsert) {
 		s.UpdatePriority()
+	})
+}
+
+// SetModelPool sets the "model_pool" field.
+func (u *CompositeModelRouteUpsertBulk) SetModelPool(v bool) *CompositeModelRouteUpsertBulk {
+	return u.Update(func(s *CompositeModelRouteUpsert) {
+		s.SetModelPool(v)
+	})
+}
+
+// UpdateModelPool sets the "model_pool" field to the value that was provided on create.
+func (u *CompositeModelRouteUpsertBulk) UpdateModelPool() *CompositeModelRouteUpsertBulk {
+	return u.Update(func(s *CompositeModelRouteUpsert) {
+		s.UpdateModelPool()
 	})
 }
 

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -109,7 +110,7 @@ func (s compositeRouteRepoStub) Create(ctx context.Context, route *CompositeMode
 	return nil
 }
 
-func (s compositeRouteRepoStub) Update(ctx context.Context, route *CompositeModelRoute) error {
+func (s compositeRouteRepoStub) Update(ctx context.Context, route *CompositeModelRoute, _ *bool) error {
 	return nil
 }
 
@@ -478,5 +479,25 @@ func TestCompositeRouteResolverExplicitRoutesCoverBucketTwoProviders(t *testing.
 			require.Equal(t, tt.wantPlatform, decision.TargetPlatform)
 			require.Equal(t, tt.wantUpstream, decision.UpstreamModel)
 		})
+	}
+}
+
+func TestCompositeModelPoolUsesPublicModelForChatOnly(t *testing.T) {
+	var route CompositeModelRoute
+	require.NoError(t, json.Unmarshal([]byte(`{
+		"group_id": 24, "public_model": "glm-5.3", "match_type": "exact",
+		"target_platform": "opencode_go", "upstream_model": "legacy-glm", "endpoint": "any",
+		"enabled": true, "model_pool": true
+	}`), &route))
+	resolver := NewCompositeRouteResolver(&compositeRouteRepoStub{routes: []CompositeModelRoute{route}})
+	for _, tc := range []struct{ endpoint, platform, model string }{
+		{CompositeRouteEndpointChatCompletions, PlatformOpenAI, "glm-5.3"},
+		{CompositeRouteEndpointMessages, PlatformOpenCodeGo, "legacy-glm"},
+	} {
+		decision, err := resolver.Resolve(context.Background(), route.GroupID, route.PublicModel, tc.endpoint)
+		require.NoError(t, err)
+		require.True(t, decision.Matched)
+		require.Equal(t, tc.platform, decision.TargetPlatform)
+		require.Equal(t, tc.model, decision.UpstreamModel)
 	}
 }

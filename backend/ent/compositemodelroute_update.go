@@ -160,6 +160,20 @@ func (_u *CompositeModelRouteUpdate) AddPriority(v int) *CompositeModelRouteUpda
 	return _u
 }
 
+// SetModelPool sets the "model_pool" field.
+func (_u *CompositeModelRouteUpdate) SetModelPool(v bool) *CompositeModelRouteUpdate {
+	_u.mutation.SetModelPool(v)
+	return _u
+}
+
+// SetNillableModelPool sets the "model_pool" field if the given value is not nil.
+func (_u *CompositeModelRouteUpdate) SetNillableModelPool(v *bool) *CompositeModelRouteUpdate {
+	if v != nil {
+		_u.SetModelPool(*v)
+	}
+	return _u
+}
+
 // SetEnabled sets the "enabled" field.
 func (_u *CompositeModelRouteUpdate) SetEnabled(v bool) *CompositeModelRouteUpdate {
 	_u.mutation.SetEnabled(v)
@@ -326,6 +340,9 @@ func (_u *CompositeModelRouteUpdate) sqlSave(ctx context.Context) (_node int, er
 	}
 	if value, ok := _u.mutation.AddedPriority(); ok {
 		_spec.AddField(compositemodelroute.FieldPriority, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.ModelPool(); ok {
+		_spec.SetField(compositemodelroute.FieldModelPool, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Enabled(); ok {
 		_spec.SetField(compositemodelroute.FieldEnabled, field.TypeBool, value)
@@ -513,6 +530,20 @@ func (_u *CompositeModelRouteUpdateOne) SetNillablePriority(v *int) *CompositeMo
 // AddPriority adds value to the "priority" field.
 func (_u *CompositeModelRouteUpdateOne) AddPriority(v int) *CompositeModelRouteUpdateOne {
 	_u.mutation.AddPriority(v)
+	return _u
+}
+
+// SetModelPool sets the "model_pool" field.
+func (_u *CompositeModelRouteUpdateOne) SetModelPool(v bool) *CompositeModelRouteUpdateOne {
+	_u.mutation.SetModelPool(v)
+	return _u
+}
+
+// SetNillableModelPool sets the "model_pool" field if the given value is not nil.
+func (_u *CompositeModelRouteUpdateOne) SetNillableModelPool(v *bool) *CompositeModelRouteUpdateOne {
+	if v != nil {
+		_u.SetModelPool(*v)
+	}
 	return _u
 }
 
@@ -712,6 +743,9 @@ func (_u *CompositeModelRouteUpdateOne) sqlSave(ctx context.Context) (_node *Com
 	}
 	if value, ok := _u.mutation.AddedPriority(); ok {
 		_spec.AddField(compositemodelroute.FieldPriority, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.ModelPool(); ok {
+		_spec.SetField(compositemodelroute.FieldModelPool, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Enabled(); ok {
 		_spec.SetField(compositemodelroute.FieldEnabled, field.TypeBool, value)

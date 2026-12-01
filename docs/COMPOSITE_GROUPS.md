@@ -43,6 +43,8 @@ Each route belongs to one composite group and contains:
   model is reused.
 - `endpoint`: `any`, `messages`, `count_tokens`, `responses`,
   `chat_completions`, `embeddings`, `images`, or `gemini`.
+- `model_pool`: optional boolean. Chat Completions can select among accounts
+  that explicitly map the public model. Defaults to false.
 - `priority`: lower values win after match specificity.
 - `enabled`: disabled routes are ignored by runtime resolution but remain
   visible to admins.
@@ -69,6 +71,27 @@ are supported. The public model remains the admission and response identity;
 the route's upstream model is applied before channel/account mapping. Subsequent
 turns can repeat or omit the public model. Changing it requires reconnecting so
 the gateway can resolve the route and select an account again.
+
+## Pool a model across Chat Completions providers
+
+On an existing exact route, set `model_pool: true` using the admin route API.
+Use `endpoint: chat_completions` to scope the route to that endpoint, or keep
+`any` to use the existing target and model on the other endpoints. Add each
+OpenAI-compatible API-key account to the Composite group and map the same
+public model in each account's `model_mapping`.
+
+| Account platform | Public model | Account upstream model |
+| --- | --- | --- |
+| `openai` (Qiniu) | `glm-5.3` | `z-ai/glm-5.3` |
+| `opencode_go` | `glm-5.3` | `glm-5.3` |
+
+A new session uses weighted account scheduling. Account priority contributes
+to the score, along with load and health. The pool reuses session affinity and
+account cooldowns. A retryable error before output, including HTTP 429, can
+switch to another eligible account within the group. The account mapping
+supplies the upstream model. Billing and platform quota are attributed to the
+selected account's platform. Set `model_pool: false` to use the configured
+single-platform route again.
 
 ## Built-In Detection
 

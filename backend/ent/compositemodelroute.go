@@ -38,6 +38,8 @@ type CompositeModelRoute struct {
 	Endpoint string `json:"endpoint,omitempty"`
 	// Lower values win within the same match strength.
 	Priority int `json:"priority,omitempty"`
+	// Schedule chat completions among accounts claiming the public model.
+	ModelPool bool `json:"model_pool,omitempty"`
 	// Enabled holds the value of the "enabled" field.
 	Enabled bool `json:"enabled,omitempty"`
 	// Notes holds the value of the "notes" field.
@@ -73,7 +75,7 @@ func (*CompositeModelRoute) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case compositemodelroute.FieldEnabled:
+		case compositemodelroute.FieldModelPool, compositemodelroute.FieldEnabled:
 			values[i] = new(sql.NullBool)
 		case compositemodelroute.FieldID, compositemodelroute.FieldGroupID, compositemodelroute.FieldPriority:
 			values[i] = new(sql.NullInt64)
@@ -163,6 +165,12 @@ func (_m *CompositeModelRoute) assignValues(columns []string, values []any) erro
 			} else if value.Valid {
 				_m.Priority = int(value.Int64)
 			}
+		case compositemodelroute.FieldModelPool:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field model_pool", values[i])
+			} else if value.Valid {
+				_m.ModelPool = value.Bool
+			}
 		case compositemodelroute.FieldEnabled:
 			if value, ok := values[i].(*sql.NullBool); !ok {
 				return fmt.Errorf("unexpected type %T for field enabled", values[i])
@@ -248,6 +256,9 @@ func (_m *CompositeModelRoute) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("priority=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Priority))
+	builder.WriteString(", ")
+	builder.WriteString("model_pool=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ModelPool))
 	builder.WriteString(", ")
 	builder.WriteString("enabled=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Enabled))

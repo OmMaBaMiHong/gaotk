@@ -953,8 +953,12 @@ func init() {
 	compositemodelrouteDescPriority := compositemodelrouteFields[6].Descriptor()
 	// compositemodelroute.DefaultPriority holds the default value on creation for the priority field.
 	compositemodelroute.DefaultPriority = compositemodelrouteDescPriority.Default.(int)
+	// compositemodelrouteDescModelPool is the schema descriptor for model_pool field.
+	compositemodelrouteDescModelPool := compositemodelrouteFields[7].Descriptor()
+	// compositemodelroute.DefaultModelPool holds the default value on creation for the model_pool field.
+	compositemodelroute.DefaultModelPool = compositemodelrouteDescModelPool.Default.(bool)
 	// compositemodelrouteDescEnabled is the schema descriptor for enabled field.
-	compositemodelrouteDescEnabled := compositemodelrouteFields[7].Descriptor()
+	compositemodelrouteDescEnabled := compositemodelrouteFields[8].Descriptor()
 	// compositemodelroute.DefaultEnabled holds the default value on creation for the enabled field.
 	compositemodelroute.DefaultEnabled = compositemodelrouteDescEnabled.Default.(bool)
 	errorpassthroughruleMixin := schema.ErrorPassthroughRule{}.Mixin()

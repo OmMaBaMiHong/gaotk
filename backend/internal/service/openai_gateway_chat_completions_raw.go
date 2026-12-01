@@ -364,13 +364,18 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		}
 	}
 
+	modelPool := CompositeModelPoolFromContext(c.Request.Context())
 	for scanner.Scan() {
 		line := scanner.Text()
+		responseModel := upstreamModel
 		refusalDetector.ObserveSSELine(line)
 		if payload, ok := extractOpenAISSEDataLine(line); ok {
 			trimmedPayload := strings.TrimSpace(payload)
 			terminal.ObserveDataLine(trimmedPayload)
 			if trimmedPayload != "[DONE]" {
+				if modelPool {
+					responseModel = gjson.Get(payload, "model").String()
+				}
 				observer.ObserveOpenAI([]byte(payload), strings.TrimSpace(gjson.Get(payload, "type").String()))
 				usageOnlyChunk := isOpenAIChatUsageOnlyStreamChunk(payload)
 				if u := extractCCStreamUsage(payload); u != nil {
@@ -385,7 +390,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		line = applyRawChatCompletionsReasoningCompatSSELine(account, line)
 		line = stripEmptyChatToolCallIdentityFromSSELine(line)
 
-		line = s.replaceModelInSSELine(line, upstreamModel, originalModel)
+		line = s.replaceModelInSSELine(line, responseModel, originalModel)
 		writeLine(line)
 		// 不逐行 flush：scanner 下次向上游读取前统一 flush（见 flushBeforeUpstreamRead）。
 		flushPending = true
@@ -550,7 +555,11 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 		return nil, newGrokMissingUsageFailoverError(c, account, upstreamRequestID)
 	}
 	respBody = applyRawChatCompletionsReasoningCompatResponse(account, respBody)
-	respBody = s.replaceModelInResponseBody(respBody, upstreamModel, originalModel)
+	modelToReplace := upstreamModel
+	if CompositeModelPoolFromContext(c.Request.Context()) {
+		modelToReplace = responseModel
+	}
+	respBody = s.replaceModelInResponseBody(respBody, modelToReplace, originalModel)
 
 	if s.responseHeaderFilter != nil {
 		responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)

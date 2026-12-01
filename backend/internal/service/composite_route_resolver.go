@@ -117,12 +117,18 @@ func (r *CompositeRouteResolver) Resolve(ctx context.Context, groupID int64, mod
 			if upstreamModel == "" {
 				upstreamModel = model
 			}
+			platform := route.TargetPlatform
+			modelPool := route.ModelPool && endpoint == CompositeRouteEndpointChatCompletions
+			if modelPool {
+				platform, upstreamModel = PlatformOpenAI, model
+			}
 			return CompositeRouteDecision{
 				Matched:        true,
+				ModelPool:      modelPool,
 				Source:         CompositeRouteSourceExplicit,
 				GroupID:        groupID,
 				PublicModel:    model,
-				TargetPlatform: route.TargetPlatform,
+				TargetPlatform: platform,
 				UpstreamModel:  upstreamModel,
 				Endpoint:       endpoint,
 				Route:          &route,

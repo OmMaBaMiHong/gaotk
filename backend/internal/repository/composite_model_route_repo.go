@@ -47,6 +47,7 @@ func (r *compositeModelRouteRepository) Create(ctx context.Context, route *servi
 		SetMatchType(route.MatchType).
 		SetTargetPlatform(route.TargetPlatform).
 		SetUpstreamModel(route.UpstreamModel).
+		SetModelPool(route.ModelPool).
 		SetEndpoint(route.Endpoint).
 		SetPriority(route.Priority).
 		SetEnabled(route.Enabled).
@@ -59,7 +60,7 @@ func (r *compositeModelRouteRepository) Create(ctx context.Context, route *servi
 	return nil
 }
 
-func (r *compositeModelRouteRepository) Update(ctx context.Context, route *service.CompositeModelRoute) error {
+func (r *compositeModelRouteRepository) Update(ctx context.Context, route *service.CompositeModelRoute, modelPool *bool) error {
 	if route == nil {
 		return service.ErrCompositeRouteNotFound
 	}
@@ -68,6 +69,7 @@ func (r *compositeModelRouteRepository) Update(ctx context.Context, route *servi
 		SetMatchType(route.MatchType).
 		SetTargetPlatform(route.TargetPlatform).
 		SetUpstreamModel(route.UpstreamModel).
+		SetNillableModelPool(modelPool).
 		SetEndpoint(route.Endpoint).
 		SetPriority(route.Priority).
 		SetEnabled(route.Enabled).
@@ -103,6 +105,7 @@ func compositeModelRouteEntityToService(row *dbent.CompositeModelRoute) *service
 		MatchType:      row.MatchType,
 		TargetPlatform: row.TargetPlatform,
 		UpstreamModel:  row.UpstreamModel,
+		ModelPool:      row.ModelPool,
 		Endpoint:       row.Endpoint,
 		Priority:       row.Priority,
 		Enabled:        row.Enabled,

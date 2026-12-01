@@ -432,7 +432,7 @@ func (s *compositeRouteRepoStubForAdmin) Create(_ context.Context, route *Compos
 	return nil
 }
 
-func (s *compositeRouteRepoStubForAdmin) Update(_ context.Context, route *CompositeModelRoute) error {
+func (s *compositeRouteRepoStubForAdmin) Update(_ context.Context, route *CompositeModelRoute, modelPool *bool) error {
 	if s.updateErr != nil {
 		return s.updateErr
 	}
@@ -440,7 +440,11 @@ func (s *compositeRouteRepoStubForAdmin) Update(_ context.Context, route *Compos
 	s.updated = &cloned
 	for i := range s.routes {
 		if s.routes[i].ID == route.ID {
+			if modelPool == nil {
+				cloned.ModelPool = s.routes[i].ModelPool
+			}
 			s.routes[i] = cloned
+			*route = cloned
 			return nil
 		}
 	}
@@ -2081,7 +2085,7 @@ func TestAdminService_UpdateAndDeleteCompositeRouteRequireRouteOwnership(t *test
 	}
 	routeRepo := &compositeRouteRepoStubForAdmin{
 		routes: []CompositeModelRoute{
-			{ID: 11, GroupID: 7, PublicModel: "router/gpt-5", TargetPlatform: PlatformOpenAI, Enabled: true},
+			{ID: 11, GroupID: 7, PublicModel: "router/gpt-5", TargetPlatform: PlatformOpenAI, Enabled: true, ModelPool: true},
 			{ID: 12, GroupID: 8, PublicModel: "router/other", TargetPlatform: PlatformGemini, Enabled: true},
 		},
 	}
@@ -2098,6 +2102,7 @@ func TestAdminService_UpdateAndDeleteCompositeRouteRequireRouteOwnership(t *test
 	require.NoError(t, err)
 	require.Equal(t, int64(11), updated.ID)
 	require.Equal(t, PlatformGemini, updated.TargetPlatform)
+	require.True(t, updated.ModelPool)
 	require.Equal(t, "gemini-2.5-pro", updated.UpstreamModel)
 	require.Equal(t, updated, routeRepo.updated)
 

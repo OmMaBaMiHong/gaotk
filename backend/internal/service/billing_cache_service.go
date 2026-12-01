@@ -1229,6 +1229,17 @@ func circuitStateString(state billingCircuitBreakerState) string {
 //     免除 DB 查询。
 //  2. cache MISS 或旧版 entry（SchemaVersion==0）→ 查 DB 回填完整 entry（含 limits/window_start）。
 //  3. Redis 故障（err != nil）→ fail-open，查 DB 做一次性检查，不回填。
+//
+// CheckModelPoolPlatformQuota applies only the provider-specific part of
+// billing admission. The handler checks balance, key limits and RPM once.
+func (s *BillingCacheService) CheckModelPoolPlatformQuota(ctx context.Context, userID int64, group *Group, subscription *UserSubscription, platform string) error {
+	if (s.cfg != nil && s.cfg.RunMode == config.RunModeSimple) ||
+		(group != nil && group.IsSubscriptionType() && subscription != nil) {
+		return nil
+	}
+	return s.checkUserPlatformQuotaEligibility(ctx, userID, platform)
+}
+
 func (s *BillingCacheService) checkUserPlatformQuotaEligibility(
 	ctx context.Context,
 	userID int64,

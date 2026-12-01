@@ -34,11 +34,23 @@ func ResolvedTargetPlatformFromContext(ctx context.Context) (string, bool) {
 	return platform, true
 }
 
+type compositeModelPoolContextKey struct{}
+
+// CompositeModelPoolFromContext reports whether this Chat Completions route
+// lets accounts explicitly claiming the public model participate together.
+func CompositeModelPoolFromContext(ctx context.Context) bool {
+	enabled, _ := ctx.Value(compositeModelPoolContextKey{}).(bool)
+	return enabled
+}
+
 func WithCompositeRouteDecision(ctx context.Context, decision CompositeRouteDecision) context.Context {
 	if ctx == nil || !decision.Matched {
 		return ctx
 	}
 	ctx = WithResolvedTargetPlatform(ctx, decision.TargetPlatform)
+	if decision.ModelPool {
+		ctx = context.WithValue(ctx, compositeModelPoolContextKey{}, true)
+	}
 	if model := strings.TrimSpace(decision.UpstreamModel); model != "" {
 		ctx = context.WithValue(ctx, ctxkey.ResolvedUpstreamModel, model)
 	}

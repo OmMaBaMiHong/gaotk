@@ -386,6 +386,21 @@ func isOpenAICompatibleAccountEligibleForRequestBeforeProfit(ctx context.Context
 	return openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx, account, platform, requestedModel, requireCompact, requiredCapability) == ""
 }
 
+func openAIAccountMatchesRoutingPlatform(ctx context.Context, account *Account, platform string) bool {
+	if !account.IsOpenAICompatible() {
+		return false
+	}
+	if CompositeModelPoolFromContext(ctx) {
+		publicModel, _ := RequestedPublicModelFromContext(ctx)
+		return account.Type == AccountTypeAPIKey && explicitModelMappingClaims(*account, publicModel)
+	}
+	return account.Platform == NormalizeOpenAICompatiblePlatform(platform)
+}
+
+var compositeModelPoolPlatforms = domain.PlatformIDsWhere(func(spec domain.PlatformSpec) bool {
+	return spec.Gateway == domain.PlatformGatewayOpenAI
+})
+
 func openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx context.Context, account *Account, platform string, requestedModel string, requireCompact bool, requiredCapability OpenAIEndpointCapability) string {
 	platform = NormalizeOpenAICompatiblePlatform(platform)
 	if account == nil {
@@ -401,7 +416,7 @@ func openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx context.Con
 			return "account_model_not_owned"
 		}
 	}
-	if account.Platform != platform || !account.IsOpenAICompatible() {
+	if !openAIAccountMatchesRoutingPlatform(ctx, account, platform) {
 		return "platform_mismatch"
 	}
 	if !account.IsSchedulableForModelWithContext(ctx, requestedModel) {
@@ -1503,6 +1518,17 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 }
 
 func (s *OpenAIGatewayService) listSchedulableAccounts(ctx context.Context, groupID *int64, platform string) ([]Account, error) {
+	if CompositeModelPoolFromContext(ctx) {
+		if groupID == nil {
+			return nil, ErrNoAvailableAccounts
+		}
+		accounts, err := s.accountRepo.ListSchedulableByGroupIDAndPlatforms(ctx, *groupID, compositeModelPoolPlatforms)
+		if err != nil {
+			return nil, fmt.Errorf("query composite model pool: %w", err)
+		}
+		accounts = s.filterOpenAIAccountsBySchedulingThreshold(ctx, accounts)
+		return s.filterGrokFreeQuotaAccountsForOpenAI(ctx, accounts), nil
+	}
 	platform = NormalizeOpenAICompatiblePlatform(platform)
 	if s.schedulerSnapshot != nil {
 		accounts, _, err := s.schedulerSnapshot.ListSchedulableAccounts(ctx, groupID, platform, false)

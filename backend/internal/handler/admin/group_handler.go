@@ -343,6 +343,7 @@ type CompositeRouteRequest struct {
 	MatchType      string `json:"match_type" binding:"omitempty,oneof=exact prefix"`
 	TargetPlatform string `json:"target_platform" binding:"required,concrete_platform"`
 	UpstreamModel  string `json:"upstream_model"`
+	ModelPool      *bool  `json:"model_pool"`
 	Endpoint       string `json:"endpoint" binding:"omitempty,oneof=any messages count_tokens responses chat_completions embeddings images gemini"`
 	Priority       int    `json:"priority"`
 	Enabled        *bool  `json:"enabled"`
@@ -527,6 +528,7 @@ func compositeRouteRequestToInput(req CompositeRouteRequest, defaultEnabled bool
 		MatchType:      req.MatchType,
 		TargetPlatform: req.TargetPlatform,
 		UpstreamModel:  req.UpstreamModel,
+		ModelPool:      req.ModelPool,
 		Endpoint:       req.Endpoint,
 		Priority:       req.Priority,
 		Enabled:        enabled,

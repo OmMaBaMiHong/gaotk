@@ -105,6 +105,11 @@ func Priority(v int) predicate.CompositeModelRoute {
 	return predicate.CompositeModelRoute(sql.FieldEQ(FieldPriority, v))
 }
 
+// ModelPool applies equality check predicate on the "model_pool" field. It's identical to ModelPoolEQ.
+func ModelPool(v bool) predicate.CompositeModelRoute {
+	return predicate.CompositeModelRoute(sql.FieldEQ(FieldModelPool, v))
+}
+
 // Enabled applies equality check predicate on the "enabled" field. It's identical to EnabledEQ.
 func Enabled(v bool) predicate.CompositeModelRoute {
 	return predicate.CompositeModelRoute(sql.FieldEQ(FieldEnabled, v))
@@ -628,6 +633,16 @@ func PriorityLT(v int) predicate.CompositeModelRoute {
 // PriorityLTE applies the LTE predicate on the "priority" field.
 func PriorityLTE(v int) predicate.CompositeModelRoute {
 	return predicate.CompositeModelRoute(sql.FieldLTE(FieldPriority, v))
+}
+
+// ModelPoolEQ applies the EQ predicate on the "model_pool" field.
+func ModelPoolEQ(v bool) predicate.CompositeModelRoute {
+	return predicate.CompositeModelRoute(sql.FieldEQ(FieldModelPool, v))
+}
+
+// ModelPoolNEQ applies the NEQ predicate on the "model_pool" field.
+func ModelPoolNEQ(v bool) predicate.CompositeModelRoute {
+	return predicate.CompositeModelRoute(sql.FieldNEQ(FieldModelPool, v))
 }
 
 // EnabledEQ applies the EQ predicate on the "enabled" field.

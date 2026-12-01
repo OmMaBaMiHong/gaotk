@@ -187,7 +187,7 @@ func (s *adminServiceImpl) UpdateCompositeRoute(ctx context.Context, groupID, ro
 		return nil, err
 	}
 	route.ID = routeID
-	if err := s.compositeRouteRepo.Update(ctx, route); err != nil {
+	if err := s.compositeRouteRepo.Update(ctx, route, input.ModelPool); err != nil {
 		return nil, err
 	}
 	return route, nil
@@ -261,10 +261,12 @@ func compositeRouteFromInput(groupID int64, input CompositeRouteInput) (*Composi
 	if !isConcreteRequestPlatform(input.TargetPlatform) {
 		return nil, fmt.Errorf("target_platform must be a concrete provider")
 	}
+	modelPool := input.ModelPool != nil && *input.ModelPool
 	if input.Priority == 0 {
 		input.Priority = 100
 	}
 	return &CompositeModelRoute{
+		ModelPool:      modelPool,
 		GroupID:        groupID,
 		PublicModel:    input.PublicModel,
 		MatchType:      input.MatchType,

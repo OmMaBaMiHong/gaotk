@@ -20475,6 +20475,7 @@ type CompositeModelRouteMutation struct {
 	endpoint        *string
 	priority        *int
 	addpriority     *int
+	model_pool      *bool
 	enabled         *bool
 	notes           *string
 	clearedFields   map[string]struct{}
@@ -20976,6 +20977,42 @@ func (m *CompositeModelRouteMutation) ResetPriority() {
 	m.addpriority = nil
 }
 
+// SetModelPool sets the "model_pool" field.
+func (m *CompositeModelRouteMutation) SetModelPool(b bool) {
+	m.model_pool = &b
+}
+
+// ModelPool returns the value of the "model_pool" field in the mutation.
+func (m *CompositeModelRouteMutation) ModelPool() (r bool, exists bool) {
+	v := m.model_pool
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModelPool returns the old "model_pool" field's value of the CompositeModelRoute entity.
+// If the CompositeModelRoute object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CompositeModelRouteMutation) OldModelPool(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModelPool is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModelPool requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModelPool: %w", err)
+	}
+	return oldValue.ModelPool, nil
+}
+
+// ResetModelPool resets all changes to the "model_pool" field.
+func (m *CompositeModelRouteMutation) ResetModelPool() {
+	m.model_pool = nil
+}
+
 // SetEnabled sets the "enabled" field.
 func (m *CompositeModelRouteMutation) SetEnabled(b bool) {
 	m.enabled = &b
@@ -21122,7 +21159,7 @@ func (m *CompositeModelRouteMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *CompositeModelRouteMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 13)
 	if m.created_at != nil {
 		fields = append(fields, compositemodelroute.FieldCreatedAt)
 	}
@@ -21152,6 +21189,9 @@ func (m *CompositeModelRouteMutation) Fields() []string {
 	}
 	if m.priority != nil {
 		fields = append(fields, compositemodelroute.FieldPriority)
+	}
+	if m.model_pool != nil {
+		fields = append(fields, compositemodelroute.FieldModelPool)
 	}
 	if m.enabled != nil {
 		fields = append(fields, compositemodelroute.FieldEnabled)
@@ -21187,6 +21227,8 @@ func (m *CompositeModelRouteMutation) Field(name string) (ent.Value, bool) {
 		return m.Endpoint()
 	case compositemodelroute.FieldPriority:
 		return m.Priority()
+	case compositemodelroute.FieldModelPool:
+		return m.ModelPool()
 	case compositemodelroute.FieldEnabled:
 		return m.Enabled()
 	case compositemodelroute.FieldNotes:
@@ -21220,6 +21262,8 @@ func (m *CompositeModelRouteMutation) OldField(ctx context.Context, name string)
 		return m.OldEndpoint(ctx)
 	case compositemodelroute.FieldPriority:
 		return m.OldPriority(ctx)
+	case compositemodelroute.FieldModelPool:
+		return m.OldModelPool(ctx)
 	case compositemodelroute.FieldEnabled:
 		return m.OldEnabled(ctx)
 	case compositemodelroute.FieldNotes:
@@ -21302,6 +21346,13 @@ func (m *CompositeModelRouteMutation) SetField(name string, value ent.Value) err
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPriority(v)
+		return nil
+	case compositemodelroute.FieldModelPool:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModelPool(v)
 		return nil
 	case compositemodelroute.FieldEnabled:
 		v, ok := value.(bool)
@@ -21425,6 +21476,9 @@ func (m *CompositeModelRouteMutation) ResetField(name string) error {
 		return nil
 	case compositemodelroute.FieldPriority:
 		m.ResetPriority()
+		return nil
+	case compositemodelroute.FieldModelPool:
+		m.ResetModelPool()
 		return nil
 	case compositemodelroute.FieldEnabled:
 		m.ResetEnabled()

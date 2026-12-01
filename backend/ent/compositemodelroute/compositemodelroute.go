@@ -35,6 +35,8 @@ const (
 	FieldEndpoint = "endpoint"
 	// FieldPriority holds the string denoting the priority field in the database.
 	FieldPriority = "priority"
+	// FieldModelPool holds the string denoting the model_pool field in the database.
+	FieldModelPool = "model_pool"
 	// FieldEnabled holds the string denoting the enabled field in the database.
 	FieldEnabled = "enabled"
 	// FieldNotes holds the string denoting the notes field in the database.
@@ -65,6 +67,7 @@ var Columns = []string{
 	FieldUpstreamModel,
 	FieldEndpoint,
 	FieldPriority,
+	FieldModelPool,
 	FieldEnabled,
 	FieldNotes,
 }
@@ -113,6 +116,8 @@ var (
 	EndpointValidator func(string) error
 	// DefaultPriority holds the default value on creation for the "priority" field.
 	DefaultPriority int
+	// DefaultModelPool holds the default value on creation for the "model_pool" field.
+	DefaultModelPool bool
 	// DefaultEnabled holds the default value on creation for the "enabled" field.
 	DefaultEnabled bool
 )
@@ -173,6 +178,11 @@ func ByEndpoint(opts ...sql.OrderTermOption) OrderOption {
 // ByPriority orders the results by the priority field.
 func ByPriority(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPriority, opts...).ToFunc()
+}
+
+// ByModelPool orders the results by the model_pool field.
+func ByModelPool(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldModelPool, opts...).ToFunc()
 }
 
 // ByEnabled orders the results by the enabled field.

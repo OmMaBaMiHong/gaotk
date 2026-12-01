@@ -35,6 +35,11 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 	}
 
 	platform = NormalizeOpenAICompatiblePlatform(platform)
+	modelPool := CompositeModelPoolFromContext(ctx)
+	platforms := []string{platform}
+	if modelPool {
+		platforms = compositeModelPoolPlatforms
+	}
 	queryGroupID := groupID
 	includeGrouped := false
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
@@ -44,7 +49,7 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 	accounts, err := s.accountRepo.ListModelAvailabilityCandidates(
 		ctx,
 		queryGroupID,
-		[]string{platform},
+		platforms,
 		includeGrouped,
 	)
 	if err != nil {
@@ -56,6 +61,15 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 	diag := ModelAvailabilityDiagnosis{}
 	for i := range accounts {
 		diag.HasAccountsInPool = true
+		if modelPool {
+			account := &accounts[i]
+			if openAIAccountMatchesRoutingPlatform(ctx, account, platform) &&
+				account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityChatCompletions) {
+				diag.HasModelSupport = true
+				return diag
+			}
+			continue
+		}
 		if isRetiredOpenAISubscriptionModel(&accounts[i], resolveOpenAIAccountUpstreamModelForRequest(&accounts[i], requestedModel, false)) {
 			diag.HasRetiredSubscriptionModel = true
 		}

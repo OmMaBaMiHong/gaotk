@@ -39,7 +39,7 @@ func (s compositeRouteRepoStub) Create(ctx context.Context, route *service.Compo
 	return nil
 }
 
-func (s compositeRouteRepoStub) Update(ctx context.Context, route *service.CompositeModelRoute) error {
+func (s compositeRouteRepoStub) Update(ctx context.Context, route *service.CompositeModelRoute, _ *bool) error {
 	return nil
 }
 

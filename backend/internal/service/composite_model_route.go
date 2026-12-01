@@ -55,6 +55,7 @@ type CompositeModelRoute struct {
 	MatchType      string    `json:"match_type"`
 	TargetPlatform string    `json:"target_platform"`
 	UpstreamModel  string    `json:"upstream_model"`
+	ModelPool      bool      `json:"model_pool"`
 	Endpoint       string    `json:"endpoint"`
 	Priority       int       `json:"priority"`
 	Enabled        bool      `json:"enabled"`
@@ -75,6 +76,7 @@ type CompositeRouteDecision struct {
 	PublicModel    string               `json:"public_model"`
 	TargetPlatform string               `json:"target_platform"`
 	UpstreamModel  string               `json:"upstream_model"`
+	ModelPool      bool                 `json:"model_pool,omitempty"`
 	Endpoint       string               `json:"endpoint"`
 	Route          *CompositeModelRoute `json:"route,omitempty"`
 	Reason         string               `json:"reason,omitempty"`
@@ -85,6 +87,7 @@ type CompositeRouteInput struct {
 	MatchType      string
 	TargetPlatform string
 	UpstreamModel  string
+	ModelPool      *bool
 	Endpoint       string
 	Priority       int
 	Enabled        bool
@@ -94,7 +97,7 @@ type CompositeRouteInput struct {
 type CompositeModelRouteRepository interface {
 	ListByGroup(ctx context.Context, groupID int64, includeDisabled bool) ([]CompositeModelRoute, error)
 	Create(ctx context.Context, route *CompositeModelRoute) error
-	Update(ctx context.Context, route *CompositeModelRoute) error
+	Update(ctx context.Context, route *CompositeModelRoute, modelPool *bool) error
 	Delete(ctx context.Context, id int64) error
 	DeleteByGroup(ctx context.Context, groupID int64) error
 }
