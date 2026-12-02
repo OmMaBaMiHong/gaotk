@@ -135,7 +135,19 @@ func (s *Service) ModelCatalog(ctx context.Context, modelID string) (Catalog, er
 func (s *Service) catalog(ctx context.Context, browse bool, modelID, rankingKey string, boardView ...string) (Catalog, error) {
 	var snapshot Snapshot
 	var err error
-	if store, ok := s.store.(interface {
+	relayPlans := browse && len(boardView) > 0 && boardView[0] == relayPlanBoard
+	if relayPlans {
+		if store, ok := s.store.(interface {
+			LoadRelayPlans(context.Context) (Snapshot, error)
+		}); ok {
+			snapshot, err = store.LoadRelayPlans(ctx)
+		} else {
+			snapshot, err = s.store.Load(ctx)
+			if err == nil {
+				snapshot.Catalog = projectRelayPlans(snapshot.Catalog)
+			}
+		}
+	} else if store, ok := s.store.(interface {
 		LoadBoard(context.Context, string, string) (Snapshot, error)
 	}); browse && len(boardView) > 0 && boardView[0] != "" && ok {
 		snapshot, err = store.LoadBoard(ctx, rankingKey, boardView[0])
@@ -180,11 +192,11 @@ func (s *Service) catalog(ctx context.Context, browse bool, modelID, rankingKey 
 	if err != nil {
 		return snapshot.Catalog, err
 	}
-	if browse && modelID == "" {
+	if browse && modelID == "" && !relayPlans {
 		snapshot.Catalog = selectBrowseRankings(snapshot.Catalog, rankingKey)
 	}
 	result, err := s.present(snapshot.Catalog)
-	if snapshot.Catalog.boardProjection != "" {
+	if snapshot.Catalog.boardProjection != "" && !relayPlans {
 		result.Summary = snapshot.Catalog.Summary
 	}
 	return result, err

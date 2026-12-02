@@ -68,3 +68,35 @@ func TestSQLBrowsePassesBoardSelectionAndKeepsRelayProjectionFromSameRead(t *tes
 		t.Fatal(err)
 	}
 }
+
+func TestRelayPlanBrowseProjectsOnlyPlanInputsAndHonorsWithdrawal(t *testing.T) {
+	ctx := context.Background()
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	store := NewSQLStore(db)
+	service := testService(t, store, "")
+	columns := []string{"catalog", "source_url", "etag", "last_modified", "access_status"}
+	const selectSlice = `SELECT jsonb_build_object\(.*WHERE id = 1`
+	data := []byte(`{"version":"current","resources":[{"entityId":"2","collectionSlug":"tc-relay-plan","price":0},{"entityId":"8","collectionSlug":"tc-relay-plan","price":null}],"subscriptionMerchants":[{"id":"9","price":4}]}`)
+	mock.ExpectQuery(selectSlice).WithArgs(relayPlanCollection).
+		WillReturnRows(sqlmock.NewRows(columns).AddRow(data, "source", "rev-1", "", 0))
+	got, err := service.catalog(ctx, true, "", "", relayPlanBoard)
+	if err != nil || got.Version != "current" || got.boardProjection != relayPlanBoard || got.Models == nil || len(got.Models) != 0 ||
+		got.Sites == nil || got.Offers == nil || len(got.SubscriptionMerchants) != 1 || len(got.Resources) != 2 {
+		t.Fatalf("unexpected relay plan projection: %+v, %v", got, err)
+	}
+	if got.Resources[0].EntityID != "2" || got.Resources[0].Price == nil || *got.Resources[0].Price != 0 || got.Resources[1].Price != nil {
+		t.Fatalf("price meaning or snapshot order changed: %+v", got.Resources)
+	}
+	mock.ExpectQuery(selectSlice).WithArgs(relayPlanCollection).
+		WillReturnRows(sqlmock.NewRows(columns).AddRow(nil, "source", "rev-1", "", 410))
+	if _, err = service.catalog(ctx, true, "", "", relayPlanBoard); err != ErrSourceRevoked {
+		t.Fatalf("withdrawn relay plan snapshot must stay withdrawn, got %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
