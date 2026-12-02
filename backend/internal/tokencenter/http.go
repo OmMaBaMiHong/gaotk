@@ -29,10 +29,16 @@ func RegisterRoutes(public, admin *gin.RouterGroup, service *Service) {
 	admin.POST("/tokencenter/reviews/:id/status", h.setReviewStatus)
 }
 
-type httpHandler struct{ service *Service }
+type httpHandler struct {
+	service    *Service
+	boardCache catalogBoardCache
+}
 
 func (h *httpHandler) catalog(c *gin.Context) {
 	browse := c.Query("view") == "browse"
+	if browse && h.serveCachedBoard(c) {
+		return
+	}
 	catalog, ok := h.readCatalog(c, browse)
 	if !ok {
 		return
@@ -70,6 +76,10 @@ func (h *httpHandler) readCatalog(c *gin.Context, browse bool) (Catalog, bool) {
 	} else {
 		catalog, err = h.service.Catalog(c.Request.Context())
 	}
+	return catalog, catalogResponseReady(c, err)
+}
+
+func catalogResponseReady(c *gin.Context, err error) bool {
 	if errors.Is(err, ErrEmpty) || errors.Is(err, ErrSourceRevoked) || errors.Is(err, ErrAdmissionPending) {
 		code := "not_collected"
 		if errors.Is(err, ErrSourceRevoked) {
@@ -80,14 +90,14 @@ func (h *httpHandler) readCatalog(c *gin.Context, browse bool) (Catalog, bool) {
 		}
 		c.Header("Cache-Control", "no-store")
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error(), "code": code})
-		return Catalog{}, false
+		return false
 	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "catalog storage unavailable"})
-		return Catalog{}, false
+		return false
 	}
 	c.Header("Cache-Control", "no-store")
-	return catalog, true
+	return true
 }
 func (h *httpHandler) importCatalog(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxCatalogBytes)
