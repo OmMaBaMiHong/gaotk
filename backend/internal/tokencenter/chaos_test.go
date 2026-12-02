@@ -251,6 +251,26 @@ func TestChaosBenchmarkBeforeCatalogKeepsExactVersionAndEntityIdentity(t *testin
 	}
 }
 
+func TestChaosThirdPartyApplicationRetainsChannelModelsWithoutApiOffers(t *testing.T) {
+	data := json.RawMessage(`{
+		"schemaVersion":1,
+		"provider":{"entityId":"42","key":"coding-app","kind":"third_party_app","name":"Coding App",
+			"sourceAuthority":"first_party","sourceUrl":"https://app.example/models","pricingUrl":"https://app.example/pricing"},
+		"models":[{"entityId":"99","id":"vendor-label","key":"channel:coding-app:vendor-label","name":"Example Model"}]
+	}`)
+	acc := chaosAccumulator{sites: map[string]int{}, models: map[string]int{}}
+	if err := acc.appendProvider(data); err != nil {
+		t.Fatal(err)
+	}
+	if len(acc.catalog.Sites) != 1 || len(acc.catalog.Sites[0].ChannelModels) != 1 ||
+		acc.catalog.Sites[0].PricingURL == "" || len(acc.catalog.Models) != 0 || len(acc.catalog.Offers) != 0 {
+		t.Fatalf("unexpected application catalog: %+v", acc.catalog)
+	}
+	if item := acc.catalog.Sites[0].ChannelModels[0]; item.ID != "vendor-label" || item.Name != "Example Model" {
+		t.Fatalf("channel model identity lost: %+v", item)
+	}
+}
+
 func TestChaosRankingUnitUsesPublishedScoreColumn(t *testing.T) {
 	root := chaosFixturePage(t, 1)
 	domain := root["domains"].([]any)[0].(map[string]any)

@@ -102,34 +102,47 @@ type Model struct {
 }
 type Site struct {
 	SubjectGovernance
-	identityOnly    bool     // transient projection state, never a catalog inventory
-	ID              string   `json:"id"`
-	Name            string   `json:"name"`
-	Initials        string   `json:"initials"`
-	Description     string   `json:"description"`
-	Color           string   `json:"color"`
-	Ratio           *float64 `json:"ratio"`
-	Uptime          *float64 `json:"uptime"`
-	Latency         *float64 `json:"latency"`
-	Models          int      `json:"models"`
-	Tags            []string `json:"tags"`
-	Region          string   `json:"region"`
-	Website         string   `json:"website"`
-	WebsiteURL      string   `json:"websiteUrl,omitempty"`
-	PricingURL      string   `json:"pricingUrl,omitempty"`
-	PurchaseURL     string   `json:"purchaseUrl,omitempty"`
-	Rank            *int     `json:"rank"`
-	Score           *float64 `json:"score"`
-	EntityID        string   `json:"entityId,omitempty"`
-	ProviderKey     string   `json:"providerKey,omitempty"`
-	ProviderKind    string   `json:"providerKind,omitempty"`
-	LogoURL         string   `json:"logoUrl,omitempty"`
-	LogoSourceURL   string   `json:"logoSourceUrl,omitempty"`
-	SourceURL       string   `json:"sourceUrl,omitempty"`
-	SourceName      string   `json:"sourceName,omitempty"`
-	SourceAuthority string   `json:"sourceAuthority,omitempty"`
-	ObservedAt      *string  `json:"observedAt"`
+	ChannelModels   []ChannelModel `json:"channelModels,omitempty"`
+	identityOnly    bool           // transient projection state, never a catalog inventory
+	ID              string         `json:"id"`
+	Name            string         `json:"name"`
+	Initials        string         `json:"initials"`
+	Description     string         `json:"description"`
+	Color           string         `json:"color"`
+	Ratio           *float64       `json:"ratio"`
+	Uptime          *float64       `json:"uptime"`
+	Latency         *float64       `json:"latency"`
+	Models          int            `json:"models"`
+	Tags            []string       `json:"tags"`
+	Region          string         `json:"region"`
+	Website         string         `json:"website"`
+	WebsiteURL      string         `json:"websiteUrl,omitempty"`
+	PricingURL      string         `json:"pricingUrl,omitempty"`
+	PurchaseURL     string         `json:"purchaseUrl,omitempty"`
+	Rank            *int           `json:"rank"`
+	Score           *float64       `json:"score"`
+	EntityID        string         `json:"entityId,omitempty"`
+	ProviderKey     string         `json:"providerKey,omitempty"`
+	ProviderKind    string         `json:"providerKind,omitempty"`
+	LogoURL         string         `json:"logoUrl,omitempty"`
+	LogoSourceURL   string         `json:"logoSourceUrl,omitempty"`
+	SourceURL       string         `json:"sourceUrl,omitempty"`
+	SourceName      string         `json:"sourceName,omitempty"`
+	SourceAuthority string         `json:"sourceAuthority,omitempty"`
+	ObservedAt      *string        `json:"observedAt"`
 }
+
+// ChannelModel describes a model offered within a platform's own product.
+// Its source label or ID is scoped to that platform.
+type ChannelModel struct {
+	ID               string `json:"id"`
+	Name             string `json:"name"`
+	DisplayName      string `json:"displayName,omitempty"`
+	SourceModelID    string `json:"sourceModelId,omitempty"`
+	DeveloperName    string `json:"developerName,omitempty"`
+	CanonicalModelID string `json:"canonicalModelId,omitempty"`
+}
+
 type Offer struct {
 	SubjectGovernance
 	ID                string                  `json:"id"`

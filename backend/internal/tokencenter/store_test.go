@@ -81,7 +81,7 @@ func TestRelayPlanBrowseProjectsOnlyPlanInputsAndHonorsWithdrawal(t *testing.T) 
 	columns := []string{"catalog", "source_url", "etag", "last_modified", "access_status"}
 	const selectSlice = `SELECT jsonb_build_object\(.*WHERE id = 1`
 	data := []byte(`{"version":"current","resources":[{"entityId":"2","collectionSlug":"tc-relay-plan","price":0},{"entityId":"8","collectionSlug":"tc-relay-plan","price":null}],"subscriptionMerchants":[{"id":"9","price":4}]}`)
-	mock.ExpectQuery(selectSlice).WithArgs(relayPlanCollection).
+	mock.ExpectQuery(selectSlice).WithArgs(relayPlanCollection, false, "{aggregator,relay,third_party_app}").
 		WillReturnRows(sqlmock.NewRows(columns).AddRow(data, "source", "rev-1", "", 0))
 	got, err := service.catalog(ctx, true, "", "", relayPlanBoard)
 	if err != nil || got.Version != "current" || got.boardProjection != relayPlanBoard || got.Models == nil || len(got.Models) != 0 ||
@@ -91,10 +91,41 @@ func TestRelayPlanBrowseProjectsOnlyPlanInputsAndHonorsWithdrawal(t *testing.T) 
 	if got.Resources[0].EntityID != "2" || got.Resources[0].Price == nil || *got.Resources[0].Price != 0 || got.Resources[1].Price != nil {
 		t.Fatalf("price meaning or snapshot order changed: %+v", got.Resources)
 	}
-	mock.ExpectQuery(selectSlice).WithArgs(relayPlanCollection).
+	mock.ExpectQuery(selectSlice).WithArgs(relayPlanCollection, false, "{aggregator,relay,third_party_app}").
 		WillReturnRows(sqlmock.NewRows(columns).AddRow(nil, "source", "rev-1", "", 410))
 	if _, err = service.catalog(ctx, true, "", "", relayPlanBoard); err != ErrSourceRevoked {
 		t.Fatalf("withdrawn relay plan snapshot must stay withdrawn, got %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestChannelDirectoryBrowseKeepsSiteTagsAndModelIdentity(t *testing.T) {
+	ctx := context.Background()
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := testService(t, NewSQLStore(db), "")
+	columns := []string{"catalog", "source_url", "etag", "last_modified", "access_status"}
+	const query = `SELECT jsonb_build_object\(.*WHERE id = 1`
+	data := []byte(`{"version":"current","sites":[{"id":"42","providerKind":"relay","sourceUrl":"https://relay.example/api/pricing","tagRefs":[{"tagId":"55","slug":"relay","name":"模型中转站"}]}],"offers":[{"siteId":"42","modelId":"58","sourceAuthority":"first_party"}],"models":[{"id":"58","canonicalModelId":"59","name":"Claude"}]}`)
+	mock.ExpectQuery(query).WithArgs(relayPlanCollection, true, "{aggregator,relay,third_party_app}").
+		WillReturnRows(sqlmock.NewRows(columns).AddRow(data, "source", "rev-1", "", 0))
+	got, err := service.catalog(ctx, true, "", "", channelDirectoryBoard)
+	if err != nil || got.boardProjection != channelDirectoryBoard || len(got.Sites) != 1 || len(got.Offers) != 0 || len(got.Models) != 0 {
+		t.Fatalf("unexpected channel directory projection: %+v, %v", got, err)
+	}
+	site := got.Sites[0]
+	if len(site.TagRefs) != 1 || site.SourceURL == "" || len(site.ChannelModels) != 1 || site.ChannelModels[0].CanonicalModelID != "59" {
+		t.Fatalf("required channel facts lost: %+v", got)
+	}
+	mock.ExpectQuery(query).WithArgs(relayPlanCollection, true, "{aggregator,relay,third_party_app}").
+		WillReturnRows(sqlmock.NewRows(columns).AddRow(nil, "source", "rev-1", "", 410))
+	if _, err = service.catalog(ctx, true, "", "", channelDirectoryBoard); err != ErrSourceRevoked {
+		t.Fatalf("withdrawn channel directory must stay withdrawn, got %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

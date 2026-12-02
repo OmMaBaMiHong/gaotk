@@ -547,6 +547,17 @@ func (a *chaosAccumulator) appendProviderMaterial(sourceMaterialID string, raw j
 		site.LogoURL, site.LogoSourceURL = p.LogoURL, p.LogoSourceURL
 	}
 	site.SubjectGovernance = p.SubjectGovernance
+	if site.ProviderKind == "third_party_app" {
+		for _, source := range data.Models {
+			if source.ID == "" || source.Name == "" {
+				return errors.New("Chaos application catalog model identity is missing")
+			}
+			_, developerName, _ := publishedModelDeveloper(source)
+			site.ChannelModels = append(site.ChannelModels, ChannelModel{
+				ID: source.ID, Name: source.Name, DeveloperName: developerName, CanonicalModelID: source.CanonicalModelID,
+			})
+		}
+	}
 	if index, exists := a.sites[site.ID]; !exists {
 		a.sites[site.ID] = len(a.catalog.Sites)
 		a.catalog.Sites = append(a.catalog.Sites, site)
@@ -569,6 +580,12 @@ func (a *chaosAccumulator) appendProviderMaterial(sourceMaterialID string, raw j
 		}
 	}
 	a.observeOptional(p.ObservedAt)
+	if site.ProviderKind == "third_party_app" {
+		if p.ObservedAt != nil {
+			a.observe(*p.ObservedAt)
+		}
+		return nil
+	}
 	for _, source := range data.Models {
 		if source.EntityID == "" || source.ID == "" || source.Key == "" || source.Name == "" {
 			return errors.New("Chaos source model identity is missing")
