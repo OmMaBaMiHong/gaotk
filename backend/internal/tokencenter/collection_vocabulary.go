@@ -288,11 +288,15 @@ func collectionDictionaryURL(source string) string {
 	return parsed.String()
 }
 
-func (s *Service) present(catalog Catalog) (Catalog, error) {
+func (s *Service) publishedVocabulary() (*CollectionVocabulary, error) {
 	s.publishedMu.Lock()
 	tags, revision := s.publishedTags, s.publishedRevision
 	s.publishedMu.Unlock()
-	vocab, err := projectCollectionVocabulary(tags, revision)
+	return projectCollectionVocabulary(tags, revision)
+}
+
+func (s *Service) present(catalog Catalog) (Catalog, error) {
+	vocab, err := s.publishedVocabulary()
 	if err != nil {
 		return Catalog{}, err
 	}

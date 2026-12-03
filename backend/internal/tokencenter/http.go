@@ -1,8 +1,10 @@
 package tokencenter
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -14,6 +16,7 @@ import (
 func RegisterRoutes(public, admin *gin.RouterGroup, service *Service) {
 	h := &httpHandler{service: service}
 	public.GET("/tokencenter/catalog", h.catalog)
+	public.GET("/tokencenter/channel-quotes", h.channelQuotes)
 	public.GET("/tokencenter/models/:id", h.model)
 	public.GET("/tokencenter/usage", h.usage)
 	public.POST("/tokencenter/usage", h.usage)
@@ -30,12 +33,17 @@ func RegisterRoutes(public, admin *gin.RouterGroup, service *Service) {
 }
 
 type httpHandler struct {
+	quoteCache channelQuoteCache
 	service    *Service
 	boardCache catalogBoardCache
 }
 
 func (h *httpHandler) catalog(c *gin.Context) {
 	browse := c.Query("view") == "browse"
+	if browse && c.Query("page") != "" && isModelPage(c.Query("board")) {
+		h.serveModelPage(c)
+		return
+	}
 	if browse && h.serveCachedBoard(c) {
 		return
 	}
@@ -53,17 +61,35 @@ func (h *httpHandler) catalog(c *gin.Context) {
 }
 
 func (h *httpHandler) model(c *gin.Context) {
-	catalog, ok := h.readCatalog(c, false)
+	revision, ok := h.readRevision(c)
 	if !ok {
 		return
 	}
-	for _, model := range projectModelBoard(catalog, c.Query("ranking")).Models {
-		if model.ID == c.Param("id") {
-			c.JSON(http.StatusOK, model)
+	p, err := h.service.readPublication(c.Request.Context(), revision)
+	if !catalogResponseReady(c, err) {
+		return
+	}
+	detail, ok := p.modelDetail(c.Param("id"), c.Query("ranking"))
+	if !ok {
+		c.JSON(http.StatusNotFound, gin.H{"error": "model not found"})
+		return
+	}
+	if c.Query("view") == "detail" {
+		detail.CollectionVocabulary, err = h.service.publishedVocabulary()
+		if !catalogResponseReady(c, err) {
 			return
 		}
+		entry, err := newCatalogCacheEntry(detail)
+		if !catalogResponseReady(c, err) {
+			return
+		}
+		// Scope the validator to this representation and its admitted publication.
+		scope := strings.Join([]string{"model-detail", c.Param("id"), c.Query("ranking"), revision, entry.etag}, "\x00")
+		entry.etag = fmt.Sprintf(`W/"%x"`, sha256.Sum256([]byte(scope)))
+		entry.serve(c, "DETAIL")
+		return
 	}
-	c.JSON(http.StatusNotFound, gin.H{"error": "model not found"})
+	c.JSON(http.StatusOK, detail.Models[0])
 }
 
 func (h *httpHandler) readCatalog(c *gin.Context, browse bool) (Catalog, bool) {

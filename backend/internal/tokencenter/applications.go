@@ -20,13 +20,34 @@ var ErrApplicationConflict = errors.New("申请已被更新，请刷新后重试
 var ErrApplicationUnavailable = errors.New("入驻申请服务暂时不可用")
 var ErrApplicationInvalid = errors.New("申请处理条件不满足")
 
+type ApplicationListing struct {
+	DomainLabel string `json:"domainLabel,omitempty"`
+	Domain      string `json:"domain"`
+	LogoURL     string `json:"logoUrl,omitempty"`
+	Region      string `json:"region,omitempty"`
+	Coverage    string `json:"coverage,omitempty"`
+	Billing     string `json:"billing,omitempty"`
+	Currency    string `json:"currency,omitempty"`
+	PublicPrice string `json:"publicPrice,omitempty"`
+}
+
+// ApplicationPublication records the admitted catalog entity selected by the reviewer.
+// A resource reference confirms a published offer without granting platform ownership.
+type ApplicationPublication struct {
+	Domain    string `json:"domain"`
+	EntityID  string `json:"entityId"`
+	Name      string `json:"name,omitempty"`
+	SourceURL string `json:"sourceUrl,omitempty"`
+}
+
 type ApplicationInput struct {
-	Kind       string `json:"kind"`
-	Name       string `json:"name"`
-	SiteURL    string `json:"siteUrl"`
-	PricingURL string `json:"pricingUrl"`
-	Contact    string `json:"contact"`
-	Message    string `json:"message"`
+	Listing    *ApplicationListing `json:"listing,omitempty"`
+	Kind       string              `json:"kind"`
+	Name       string              `json:"name"`
+	SiteURL    string              `json:"siteUrl"`
+	PricingURL string              `json:"pricingUrl"`
+	Contact    string              `json:"contact"`
+	Message    string              `json:"message"`
 }
 type ApplicationEvent struct {
 	At     time.Time `json:"at"`
@@ -35,10 +56,11 @@ type ApplicationEvent struct {
 	Actor  string    `json:"actor"`
 }
 type ApplicationState struct {
-	Status     string             `json:"status"`
-	PublicNote string             `json:"publicNote"`
-	SiteID     string             `json:"siteId,omitempty"`
-	History    []ApplicationEvent `json:"history"`
+	Publication *ApplicationPublication `json:"publication,omitempty"`
+	Status      string                  `json:"status"`
+	PublicNote  string                  `json:"publicNote"`
+	SiteID      string                  `json:"siteId,omitempty"`
+	History     []ApplicationEvent      `json:"history"`
 }
 type Application struct {
 	ID int64 `json:"id,string"`
@@ -49,18 +71,21 @@ type Application struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 type ApplicationReceipt struct {
-	Receipt    string    `json:"receipt,omitempty"`
-	Status     string    `json:"status"`
-	PublicNote string    `json:"publicNote"`
-	SiteID     string    `json:"siteId,omitempty"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	Publication *ApplicationPublication `json:"publication,omitempty"`
+	Receipt     string                  `json:"receipt,omitempty"`
+	Status      string                  `json:"status"`
+	PublicNote  string                  `json:"publicNote"`
+	SiteID      string                  `json:"siteId,omitempty"`
+	CreatedAt   time.Time               `json:"createdAt"`
+	UpdatedAt   time.Time               `json:"updatedAt"`
 }
 type ApplicationReview struct {
-	Revision int64  `json:"revision"`
-	Status   string `json:"status"`
-	Note     string `json:"note"`
-	SiteID   string `json:"siteId"`
+	EntityID    string                  `json:"entityId,omitempty"`
+	Publication *ApplicationPublication `json:"-"`
+	Revision    int64                   `json:"revision"`
+	Status      string                  `json:"status"`
+	Note        string                  `json:"note"`
+	SiteID      string                  `json:"siteId"`
 }
 type ApplicationPage struct {
 	Items      []Application `json:"items"`
@@ -76,8 +101,19 @@ type applicationStore interface {
 
 func normalizeApplication(in ApplicationInput) (ApplicationInput, error) {
 	in.Kind, in.Name, in.SiteURL, in.PricingURL, in.Contact, in.Message = strings.TrimSpace(in.Kind), strings.TrimSpace(in.Name), strings.TrimSpace(in.SiteURL), strings.TrimSpace(in.PricingURL), strings.TrimSpace(in.Contact), strings.TrimSpace(in.Message)
-	if in.Kind != "relay" && in.Kind != "partnership" {
-		return in, fmt.Errorf("请选择中转站收录或平台合作")
+	if in.Listing != nil {
+		switch in.Listing.Domain {
+		case "transit":
+			in.Kind = "relay"
+		case "model", "compute", "hardware", "vpn", "digital":
+			in.Kind = "listing"
+		case "partnership":
+			in.Kind = "partnership"
+		default:
+			return in, fmt.Errorf("请选择申请领域")
+		}
+	} else if in.Kind != "relay" && in.Kind != "partnership" {
+		return in, fmt.Errorf("请选择申请领域")
 	}
 	if in.Name == "" || in.Contact == "" || !webURL(in.SiteURL) {
 		return in, fmt.Errorf("请填写站点名称、有效官网地址和联系方式")
@@ -92,7 +128,7 @@ func receiptHash(receipt string) string {
 	return hex.EncodeToString(sum[:])
 }
 func applicationReceipt(a Application) ApplicationReceipt {
-	return ApplicationReceipt{Status: a.Status, PublicNote: a.PublicNote, SiteID: a.SiteID, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
+	return ApplicationReceipt{Publication: a.Publication, Status: a.Status, PublicNote: a.PublicNote, SiteID: a.SiteID, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
 }
 func (s *Service) applications() (applicationStore, error) {
 	store, ok := s.store.(applicationStore)
@@ -140,7 +176,7 @@ func (s *Service) ApplicationStatus(ctx context.Context, receipt string) (Applic
 }
 func applicationStatus(status string) bool {
 	switch status {
-	case "pending", "contacted", "accepted", "published", "declined":
+	case "pending", "contacted", "accepted", "published", "declined", "completed":
 		return true
 	}
 	return false
@@ -150,6 +186,64 @@ func sameSiteOrigin(a, b string) bool {
 	y, e2 := url.Parse(b)
 	return e1 == nil && e2 == nil && x.Host != "" && strings.EqualFold(x.Host, y.Host)
 }
+
+// Earlier versions stored the domain label on the first line of the note.
+func (a ApplicationInput) domain() string {
+	if a.Listing != nil && a.Listing.Domain != "" {
+		return a.Listing.Domain
+	}
+	if a.Kind == "relay" {
+		return "transit"
+	}
+	first, _, _ := strings.Cut(a.Message, "\n")
+	switch first {
+	case "申报领域：模型":
+		return "model"
+	case "申报领域：算力":
+		return "compute"
+	case "申报领域：硬件":
+		return "hardware"
+	case "申报领域：VPN":
+		return "vpn"
+	case "申报领域：数字服务":
+		return "digital"
+	default:
+		return "partnership"
+	}
+}
+
+func publicationForApplication(c Catalog, row Application, entityID string) *ApplicationPublication {
+	if entityID == "" || c.Demo || c.RankingAuthority != "chaos" || !qualifiedContract(c.Admission) {
+		return nil
+	}
+	domain := row.domain()
+	switch domain {
+	case "transit":
+		for _, site := range c.Sites {
+			if site.ID == entityID && site.ProviderKind == "relay" && sameSiteOrigin(row.SiteURL, site.Website) {
+				return &ApplicationPublication{Domain: domain, EntityID: entityID, Name: site.Name, SourceURL: site.Website}
+			}
+		}
+	case "model":
+		for _, m := range c.Models {
+			if m.ID == entityID {
+				source := m.SourceURL
+				if m.OfficialModel != nil && m.OfficialModel.SourceURL != "" {
+					source = m.OfficialModel.SourceURL
+				}
+				return &ApplicationPublication{Domain: domain, EntityID: entityID, Name: m.Name, SourceURL: source}
+			}
+		}
+	case "compute", "hardware", "vpn", "digital":
+		for _, r := range c.Resources {
+			if r.EntityID == entityID && strings.HasPrefix(r.CollectionSlug, "tc-"+domain+"-") {
+				return &ApplicationPublication{Domain: domain, EntityID: entityID, Name: r.Name, SourceURL: r.Evidence.SourceURL}
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Service) ReviewApplication(ctx context.Context, id int64, review ApplicationReview, actor string) (Application, error) {
 	if review.Revision <= 0 || !applicationStatus(review.Status) || strings.TrimSpace(review.Note) == "" {
 		return Application{}, fmt.Errorf("%w：请选择处理状态并填写可向申请人反馈的处理说明", ErrApplicationInvalid)
@@ -165,25 +259,40 @@ func (s *Service) ReviewApplication(ctx context.Context, id int64, review Applic
 	if review.Revision != row.Revision {
 		return Application{}, ErrApplicationConflict
 	}
+	if review.Status == "completed" && row.domain() != "partnership" {
+		return Application{}, fmt.Errorf("%w：结案状态仅用于合作事项", ErrApplicationInvalid)
+	}
+	review.Publication = nil
 	if review.Status == "published" {
+		if review.EntityID == "" && row.domain() == "transit" {
+			review.EntityID = review.SiteID
+		}
+		if sqlStore, ok := store.(*SQLStore); ok {
+			return sqlStore.reviewPublishedApplication(ctx, row, review, actor, s.cfg)
+		}
 		catalog, err := s.Catalog(ctx)
-		if err != nil || catalog.Demo || catalog.RankingAuthority != "chaos" || !qualifiedContract(catalog.Admission) {
-			return Application{}, fmt.Errorf("%w：目录尚不可用，不能标记为已收录", ErrApplicationInvalid)
+		if err != nil {
+			return Application{}, ErrApplicationUnavailable
 		}
-		found := false
-		for _, site := range catalog.Sites {
-			if site.ID == review.SiteID && site.ProviderKind == "relay" && sameSiteOrigin(row.SiteURL, site.Website) {
-				found = true
-				break
-			}
-		}
-		if row.Kind != "relay" || !found {
-			return Application{}, fmt.Errorf("%w：请先由中台采集并发布，再关联同官网的正式中转站", ErrApplicationInvalid)
+		if err := review.bindPublication(catalog, row); err != nil {
+			return Application{}, err
 		}
 	} else {
 		review.SiteID = ""
 	}
 	return store.ReviewApplication(ctx, id, review, actor)
+}
+
+func (r *ApplicationReview) bindPublication(c Catalog, row Application) error {
+	r.Publication = publicationForApplication(c, row, r.EntityID)
+	if r.Publication == nil {
+		return fmt.Errorf("%w：请选择该领域的已发布记录；中转站须与申报官网一致", ErrApplicationInvalid)
+	}
+	r.SiteID = ""
+	if r.Publication.Domain == "transit" {
+		r.SiteID = r.Publication.EntityID
+	}
+	return nil
 }
 
 func applicationJSON(a ApplicationInput, state ApplicationState) ([]byte, []byte, error) {

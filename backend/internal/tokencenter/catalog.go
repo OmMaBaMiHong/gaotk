@@ -31,6 +31,7 @@ type Catalog struct {
 	RankingKey            string                        `json:"rankingKey,omitempty"`
 	Rankings              map[string]Ranking            `json:"rankings,omitempty"`
 	Models                []Model                       `json:"models"`
+	ModelPage             *ModelPageInfo                `json:"modelPage,omitempty"`
 	OfficialModels        []Model                       `json:"officialModels,omitempty"`
 	Sites                 []Site                        `json:"sites"`
 	Relays                []Site                        `json:"relays,omitempty"`
@@ -445,6 +446,7 @@ func Normalize(c Catalog) (Catalog, error) {
 	c.Summary = nil
 	c.Platforms = nil
 	c.Home = nil
+	c.ModelPage = nil
 	c.Relays = nil
 	c.OfficialModels = nil
 	authoritative := c.RankingAuthority == "chaos"

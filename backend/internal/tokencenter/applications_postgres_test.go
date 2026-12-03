@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -127,5 +128,50 @@ func TestPostgresApplicationContactReviewAndRestart(t *testing.T) {
 	stored, err := NewSQLStore(db).ApplicationByID(ctx, id)
 	if err != nil || len(stored.History) != 1 || stored.History[0].Status != "accepted" {
 		t.Fatal("review audit not persistent", stored, err)
+	}
+
+	store = NewSQLStore(db)
+	service = testService(t, store, "")
+	catalog := Catalog{RankingAuthority: "chaos", Admission: &AdmissionContract{SchemaVersion: 1, ValidatorVersion: 1, PlanVersion: 1, Version: strings.Repeat("e", 64), TagRevision: strings.Repeat("e", 64), Datasets: []AdmissionDataset{{}}}, Resources: []ResourceOffer{{EntityID: "gpu1", Name: "GPU example", CollectionSlug: "tc-compute-gpu-hour"}}}
+	raw, _ := json.Marshal(catalog)
+	if _, err := db.ExecContext(ctx, `INSERT INTO tokencenter_catalog(id,catalog) VALUES(1,$1::jsonb)`, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	archiveReceipt := strings.Repeat("4", 64)
+	legacy := archivedApplication{ReceiptHash: receiptHash(archiveReceipt), Application: Application{ID: 1, Revision: 1, ApplicationInput: ApplicationInput{Kind: "partnership", Name: "GPU supplier", SiteURL: "https://example.com", Contact: "private", Message: "申报领域：算力", Listing: &ApplicationListing{Domain: "compute", DomainLabel: "算力"}}, ApplicationState: ApplicationState{Status: "accepted", PublicNote: "待采集", History: []ApplicationEvent{}}, CreatedAt: time.Now().UTC().Truncate(time.Millisecond), UpdatedAt: time.Now().UTC().Truncate(time.Millisecond)}}
+	archive := func(rows ...archivedApplication) *bytes.Reader {
+		b, _ := json.Marshal(map[string]any{"items": rows})
+		return bytes.NewReader(b)
+	}
+	first, err := store.ReconcileApplicationArchive(ctx, archive(legacy), false)
+	if err != nil || first.New != 1 {
+		t.Fatal(first, err)
+	}
+	if _, err := store.ApplicationByReceipt(ctx, legacy.ReceiptHash); !errors.Is(err, ErrApplicationNotFound) {
+		t.Fatal("dry run wrote an application", err)
+	}
+	if result, err := store.ReconcileApplicationArchive(ctx, archive(legacy), true); err != nil || result.New != 1 {
+		t.Fatal(result, err)
+	}
+	imported, err := store.ApplicationByReceipt(ctx, legacy.ReceiptHash)
+	if err != nil || imported.ID == id || imported.CreatedAt.UnixMilli() != legacy.CreatedAt.UnixMilli() {
+		t.Fatal(imported.ID, err)
+	}
+	_, err = service.ReviewApplication(ctx, imported.ID, ApplicationReview{Revision: 1, Status: "published", EntityID: "gpu1", Note: "公开报价已核对"}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := service.ApplicationStatus(ctx, archiveReceipt)
+	if err != nil || pub.Publication == nil || pub.Publication.EntityID != "gpu1" || pub.SiteID != "" {
+		t.Fatal(pub, err)
+	}
+	if result, err := store.ReconcileApplicationArchive(ctx, archive(legacy), true); err != nil || result.Existing != 1 {
+		t.Fatal(result, err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE tokencenter_catalog SET access_status=410`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ReviewApplication(ctx, imported.ID, ApplicationReview{Revision: 2, Status: "published", EntityID: "gpu1", Note: "撤回后不可关联"}, "admin"); !errors.Is(err, ErrApplicationInvalid) {
+		t.Fatal(err)
 	}
 }

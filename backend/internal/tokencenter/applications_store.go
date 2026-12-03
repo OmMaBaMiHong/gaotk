@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 )
 
@@ -69,10 +70,49 @@ func (s *SQLStore) ListApplications(ctx context.Context, status string, before i
 	return page, nil
 }
 func (s *SQLStore) ReviewApplication(ctx context.Context, id int64, review ApplicationReview, actor string) (Application, error) {
+	return updateApplicationState(ctx, s.db, id, review, actor)
+}
+
+func updateApplicationState(ctx context.Context, q businessQuery, id int64, review ApplicationReview, actor string) (Application, error) {
 	// Compare-and-swap and append history in the same single-table UPDATE.
-	row, err := scanApplication(s.db.QueryRowContext(ctx, `UPDATE tokencenter_applications SET state=jsonb_build_object('status',$3::text,'publicNote',$4::text,'siteId',$5::text,'history',COALESCE(state->'history','[]'::jsonb)||jsonb_build_array(jsonb_build_object('at',NOW(),'status',$3::text,'note',$4::text,'actor',$6::text))), revision=revision+1,updated_at=NOW() WHERE id=$1 AND revision=$2 RETURNING `+applicationColumns, id, review.Revision, review.Status, review.Note, review.SiteID, actor))
+	row, err := scanApplication(q.QueryRowContext(ctx, `UPDATE tokencenter_applications SET state=jsonb_build_object('status',$3::text,'publicNote',$4::text,'siteId',$5::text,'publication',$7::jsonb,'history',COALESCE(state->'history','[]'::jsonb)||jsonb_build_array(jsonb_build_object('at',NOW(),'status',$3::text,'note',$4::text,'actor',$6::text))), revision=revision+1,updated_at=NOW() WHERE id=$1 AND revision=$2 RETURNING `+applicationColumns, id, review.Revision, review.Status, review.Note, review.SiteID, actor, jsonValue(review.Publication)))
 	if errors.Is(err, ErrApplicationNotFound) {
 		return row, ErrApplicationConflict
 	}
 	return row, err
+}
+
+// Keep the publication locked until the reviewed receipt is committed. Only the
+// matching item and its admission envelope leave the catalog table.
+func (s *SQLStore) reviewPublishedApplication(ctx context.Context, row Application, review ApplicationReview, actor string, cfg Config) (Application, error) {
+	return businessTransaction(ctx, s.db, func(tx *sql.Tx) (Application, error) {
+		var members string
+		switch row.domain() {
+		case "transit":
+			members = `'sites', jsonb_build_array(jsonb_path_query_first(catalog,'$.sites[*] ? (@.id == $id)',jsonb_build_object('id',$1::text)))`
+		case "model":
+			members = `'models', jsonb_build_array(jsonb_path_query_first(catalog,'$.models[*] ? (@.id == $id)',jsonb_build_object('id',$1::text)))`
+		case "compute", "hardware", "vpn", "digital":
+			members = `'resources', jsonb_build_array(jsonb_path_query_first(catalog,'$.resources[*] ? (@.entityId == $id)',jsonb_build_object('id',$1::text)))`
+		default:
+			return Application{}, ErrApplicationInvalid
+		}
+		var data []byte
+		query := `SELECT jsonb_build_object('demo',catalog->'demo','rankingAuthority',catalog->'rankingAuthority','admission',catalog->'admission',` + members + `) FROM tokencenter_catalog WHERE id=1 AND access_status=0 AND (NOT $2::boolean OR source_url=$3) FOR SHARE`
+		err := tx.QueryRowContext(ctx, query, review.EntityID, cfg.RequireAdmission, cfg.SourceURL).Scan(&data)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Application{}, fmt.Errorf("%w：当前没有可关联的已发布目录", ErrApplicationInvalid)
+		}
+		if err != nil {
+			return Application{}, err
+		}
+		var catalog Catalog
+		if err = json.Unmarshal(data, &catalog); err != nil {
+			return Application{}, err
+		}
+		if err = review.bindPublication(catalog, row); err != nil {
+			return Application{}, err
+		}
+		return updateApplicationState(ctx, tx, row.ID, review, actor)
+	})
 }

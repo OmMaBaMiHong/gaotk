@@ -83,6 +83,7 @@ func (c Config) validate() error {
 }
 
 type Service struct {
+	publications      publicationReader
 	store             Store
 	cfg               Config
 	client            *http.Client
@@ -192,14 +193,8 @@ func (s *Service) catalog(ctx context.Context, browse bool, modelID, rankingKey 
 			snapshot.Catalog.Models = models
 		}
 	}
-	if err == nil && snapshot.AccessStatus != 0 {
-		if snapshot.AccessStatus == 409 {
-			return Catalog{}, ErrAdmissionPending
-		}
-		return Catalog{}, ErrSourceRevoked
-	}
-	if err == nil && s.cfg.RequireAdmission && (snapshot.SourceURL != s.cfg.SourceURL || !qualifiedContract(snapshot.Catalog.Admission)) {
-		return Catalog{}, ErrAdmissionPending
+	if err == nil {
+		err = s.checkPublicationAccess(snapshot)
 	}
 	if err != nil {
 		return snapshot.Catalog, err
@@ -213,6 +208,19 @@ func (s *Service) catalog(ctx context.Context, browse bool, modelID, rankingKey 
 	}
 	return result, err
 }
+func (s *Service) checkPublicationAccess(snapshot Snapshot) error {
+	if snapshot.AccessStatus == 409 {
+		return ErrAdmissionPending
+	}
+	if snapshot.AccessStatus != 0 {
+		return ErrSourceRevoked
+	}
+	if s.cfg.RequireAdmission && (snapshot.SourceURL != s.cfg.SourceURL || !qualifiedContract(snapshot.Catalog.Admission)) {
+		return ErrAdmissionPending
+	}
+	return nil
+}
+
 func (s *Service) Import(ctx context.Context, catalog Catalog) (Catalog, error) {
 	if s.cfg.RequireAdmission {
 		return Catalog{}, ErrAdmissionPending
@@ -307,7 +315,13 @@ func (s *Service) sourceRequest(ctx context.Context, target string, previous *Sn
 func (s *Service) Start(parent context.Context) {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
-	if s.cancel != nil || s.cfg.SourceURL == "" {
+	if s.cancel != nil {
+		return
+	}
+	// Prepare the persisted publication before the listener opens. An empty or
+	// withdrawn catalog still starts normally so the synchronizer can recover it.
+	s.warmReadPublication(parent)
+	if s.cfg.SourceURL == "" {
 		return
 	}
 	ctx, cancel := context.WithCancel(parent)
@@ -322,6 +336,7 @@ func (s *Service) Start(parent context.Context) {
 				}
 				return interval
 			}
+			s.warmReadPublication(ctx)
 			if s.cfg.SourceFormat == "chaos" {
 				if published, ok := publishedPullInterval(catalog); ok {
 					return published

@@ -6,7 +6,10 @@ import "encoding/json"
 // amounts, conditions and evidence are copied without product-side governance.
 type ResourceOffer struct {
 	SubjectGovernance
-	EntityID        string   `json:"entityId"`
+	EntityID string `json:"entityId"`
+	// ConfigurationKey identifies a complete source-backed hardware configuration across price offers.
+	ConfigurationKey string `json:"configurationKey,omitempty"`
+
 	Key             string   `json:"key"`
 	Provider        string   `json:"provider"`
 	Name            string   `json:"name"`

@@ -70,6 +70,7 @@ func (s *applicationMemoryStore) ReviewApplication(_ context.Context, id int64, 
 	}
 	a.Status = r.Status
 	a.PublicNote = r.Note
+	a.Publication = r.Publication
 	a.SiteID = r.SiteID
 	a.Revision++
 	a.History = append(a.History, ApplicationEvent{At: time.Now().UTC(), Status: r.Status, Note: r.Note, Actor: actor})
@@ -125,5 +126,51 @@ func TestApplicationReviewCannotPublishDemoCatalog(t *testing.T) {
 	}
 	if _, err := s.ReviewApplication(ctx, 1, ApplicationReview{Revision: 1, Status: "published", Note: "Should never be public from demo", SiteID: c.Sites[0].ID}, "admin:7"); !errors.Is(err, ErrApplicationInvalid) {
 		t.Fatalf("demo catalog was marked formally published: %v", err)
+	}
+}
+
+func TestMultiDomainApplicationReferences(t *testing.T) {
+	c := Catalog{RankingAuthority: "chaos", Admission: &AdmissionContract{SchemaVersion: 1, ValidatorVersion: 1, PlanVersion: 1, Version: strings.Repeat("e", 64), TagRevision: strings.Repeat("e", 64), Datasets: []AdmissionDataset{{}}}, Sites: []Site{{ID: "relay", ProviderKind: "relay", Website: "https://example.com"}}, Models: []Model{{ID: "official", Name: "Official model"}}}
+	for _, domain := range []string{"compute", "hardware", "vpn", "digital"} {
+		c.Resources = append(c.Resources, ResourceOffer{EntityID: domain, Name: domain, CollectionSlug: "tc-" + domain + "-offer"})
+	}
+	for _, tc := range []struct{ domain, id string }{{"transit", "relay"}, {"model", "official"}, {"compute", "compute"}, {"hardware", "hardware"}, {"vpn", "vpn"}, {"digital", "digital"}} {
+		t.Run(tc.domain, func(t *testing.T) {
+			in, err := normalizeApplication(ApplicationInput{Name: "Sample", SiteURL: "https://example.com", Contact: "private", Listing: &ApplicationListing{Domain: tc.domain}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			row := Application{ApplicationInput: in}
+			review := ApplicationReview{EntityID: tc.id}
+			if err := review.bindPublication(c, row); err != nil || review.Publication.EntityID != tc.id {
+				t.Fatal(review, err)
+			}
+			review.EntityID = "unpublished"
+			if err := review.bindPublication(c, row); err == nil {
+				t.Fatal("absent entity linked")
+			}
+		})
+	}
+	old := Application{ApplicationInput: ApplicationInput{Kind: "partnership", Message: "申报领域：算力\n旧资料"}}
+	if publicationForApplication(c, old, "compute") == nil || publicationForApplication(c, old, "vpn") != nil {
+		t.Fatal("legacy resource domain")
+	}
+	partner := Application{ApplicationInput: ApplicationInput{Kind: "partnership", Message: "合作"}}
+	if publicationForApplication(c, partner, "compute") != nil {
+		t.Fatal("partnership published as resource")
+	}
+	ctx := context.Background()
+	store := &applicationMemoryStore{}
+	s := testService(t, store, "")
+	r, err := s.SubmitApplication(ctx, ApplicationInput{Kind: "partnership", Name: "合作", SiteURL: "https://partner.example", Contact: "private"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReviewApplication(ctx, 1, ApplicationReview{Revision: 1, Status: "completed", Note: "合作沟通完成"}, "ops"); err != nil {
+		t.Fatal(err)
+	}
+	status, err := s.ApplicationStatus(ctx, r.Receipt)
+	if err != nil || status.Status != "completed" || status.Publication != nil {
+		t.Fatal(status, err)
 	}
 }
