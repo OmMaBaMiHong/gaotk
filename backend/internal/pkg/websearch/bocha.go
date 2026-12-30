@@ -15,6 +15,8 @@ const (
 	bochaProviderName   = ProviderTypeBocha
 )
 
+var defaultBochaEndpoint = bochaSearchEndpoint
+
 // BochaProvider implements web search via the Bocha AI Web Search API.
 type BochaProvider struct {
 	apiKey     string
@@ -30,7 +32,7 @@ func NewBochaProvider(apiKey string, httpClient *http.Client) *BochaProvider {
 	}
 	return &BochaProvider{
 		apiKey:     apiKey,
-		endpoint:   bochaSearchEndpoint,
+		endpoint:   defaultBochaEndpoint,
 		httpClient: httpClient,
 	}
 }

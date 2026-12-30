@@ -79,3 +79,49 @@ func TestManagerBochaBuildAndFailover(t *testing.T) {
 	built := mgr.buildProvider(ProviderConfig{Type: ProviderTypeBocha, APIKey: "k1"}, http.DefaultClient)
 	require.Equal(t, ProviderTypeBocha, built.Name())
 }
+
+func TestManagerPreferredProviderFailover(t *testing.T) {
+	bochaCalls := 0
+	bochaSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bochaCalls++
+		http.Error(w, "upstream error", http.StatusInternalServerError)
+	}))
+	defer bochaSrv.Close()
+
+	tavilyCalls := 0
+	tavilySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tavilyCalls++
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"results": []map[string]any{
+				{"url": "https://example.org/tavily", "title": "Tavily hit", "content": "failover ok"},
+			},
+		})
+	}))
+	defer tavilySrv.Close()
+
+	prevBocha, prevTavily := defaultBochaEndpoint, defaultTavilyEndpoint
+	defaultBochaEndpoint = bochaSrv.URL
+	defaultTavilyEndpoint = tavilySrv.URL
+	t.Cleanup(func() {
+		defaultBochaEndpoint = prevBocha
+		defaultTavilyEndpoint = prevTavily
+	})
+
+	mgr := NewManager([]ProviderConfig{
+		{Type: ProviderTypeTavily, APIKey: "tk"},
+		{Type: ProviderTypeBocha, APIKey: "bk"},
+	}, nil)
+
+	resp, used, err := mgr.SearchWithBestProvider(context.Background(), SearchRequest{
+		Query:             "明代驿站",
+		MaxResults:        3,
+		PreferredProvider: ProviderTypeBocha,
+	})
+	require.NoError(t, err)
+	require.Equal(t, 1, bochaCalls, "preferred provider must be attempted first")
+	require.Equal(t, 1, tavilyCalls, "manager must fail over to next available provider")
+	require.Equal(t, ProviderTypeTavily, used)
+	require.Len(t, resp.Results, 1)
+	require.Equal(t, "Tavily hit", resp.Results[0].Title)
+}

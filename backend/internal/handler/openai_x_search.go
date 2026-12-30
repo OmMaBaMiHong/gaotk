@@ -12,6 +12,7 @@ import (
 type grokStandaloneSearchRequest struct {
 	Query                    string   `json:"query"`
 	Input                    string   `json:"input"`
+	Provider                 string   `json:"provider"`
 	MaxResults               *int     `json:"max_results"`
 	AllowedXHandles          []string `json:"allowed_x_handles"`
 	ExcludedXHandles         []string `json:"excluded_x_handles"`

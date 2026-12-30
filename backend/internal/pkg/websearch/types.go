@@ -10,9 +10,10 @@ type SearchResult struct {
 
 // SearchRequest describes a web search to perform.
 type SearchRequest struct {
-	Query      string
-	MaxResults int    // defaults to defaultMaxResults if <= 0
-	ProxyURL   string // optional HTTP proxy URL
+	Query             string
+	MaxResults        int    // defaults to defaultMaxResults if <= 0
+	ProxyURL          string // optional HTTP proxy URL
+	PreferredProvider string // optional preferred vendor (e.g. "bocha", "tavily"); falls over automatically on failure
 }
 
 // SearchResponse holds the results of a web search.

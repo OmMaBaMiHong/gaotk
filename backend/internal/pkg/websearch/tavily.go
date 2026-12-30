@@ -15,6 +15,8 @@ const (
 	tavilySearchDepthBasic = "basic"
 )
 
+var defaultTavilyEndpoint = tavilySearchEndpoint
+
 // TavilyProvider implements web search via the Tavily Search API.
 type TavilyProvider struct {
 	apiKey     string
@@ -49,7 +51,7 @@ func (t *TavilyProvider) Search(ctx context.Context, req SearchRequest) (*Search
 		return nil, fmt.Errorf("tavily: encode request: %w", err)
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, tavilySearchEndpoint, bytes.NewReader(bodyBytes))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, defaultTavilyEndpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, fmt.Errorf("tavily: build request: %w", err)
 	}

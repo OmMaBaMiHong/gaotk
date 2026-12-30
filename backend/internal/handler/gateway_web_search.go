@@ -140,19 +140,25 @@ func (h *GatewayHandler) WebSearch(c *gin.Context) {
 	// Primary path for /v1/web_search: platform multi-vendor routing group (Bocha / Tavily / Exa / Brave / SearchAPI)
 	// accessible to ALL user API keys (including composite groups) and billed to the calling user's key/balance.
 	if !isXSearch {
+		requestedProvider := strings.TrimSpace(req.Provider)
 		if mgr := service.GetWebSearchManager(); mgr != nil && mgr.HasAvailableProviders() {
 			routedResp, routedProvider, routeErr := mgr.SearchWithBestProvider(c.Request.Context(), websearch.SearchRequest{
-				Query:      req.Query,
-				MaxResults: maxResults,
+				Query:             req.Query,
+				MaxResults:        maxResults,
+				PreferredProvider: requestedProvider,
 			})
 			if routeErr == nil && routedResp != nil {
 				h.recordRoutedWebSearchUsage(c, apiKey, subscription, req.Query, routedProvider, searchLabel)
-				c.JSON(http.StatusOK, gin.H{
+				payload := gin.H{
 					"query":       req.Query,
 					"results":     routedResp.Results,
 					"provider":    routedProvider,
 					"max_results": maxResults,
-				})
+				}
+				if requestedProvider != "" {
+					payload["requested_provider"] = requestedProvider
+				}
+				c.JSON(http.StatusOK, payload)
 				return
 			}
 			reqLog.Warn("gateway.web_search.routing_group_failed", zap.Error(routeErr))

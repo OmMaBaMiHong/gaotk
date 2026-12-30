@@ -5969,9 +5969,10 @@
                       <Select
                         v-model="provider.type"
                         :options="[
-                          { value: 'brave', label: 'Brave Search' },
+                          { value: 'bocha', label: 'Bocha (博查 AI)' },
                           { value: 'tavily', label: 'Tavily' },
                           { value: 'exa', label: 'Exa' },
+                          { value: 'brave', label: 'Brave Search' },
                           { value: 'searchapi', label: 'SearchApi' },
                         ]"
                         class="w-36"
@@ -10414,8 +10415,11 @@ function removeWebSearchProvider(idx: number) {
 
 function addWebSearchProvider() {
   const idx = webSearchConfig.providers.length;
+  const order = ["bocha", "tavily", "exa", "brave", "searchapi"] as const;
+  const used = new Set(webSearchConfig.providers.map((p) => p.type));
+  const nextType = order.find((t) => !used.has(t)) ?? "bocha";
   webSearchConfig.providers.push({
-    type: "brave",
+    type: nextType,
     api_key: "",
     api_key_configured: false,
     quota_limit: DEFAULT_WEB_SEARCH_QUOTA_LIMIT,

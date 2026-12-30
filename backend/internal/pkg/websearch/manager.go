@@ -98,6 +98,7 @@ func (m *Manager) SearchWithBestProvider(ctx context.Context, req SearchRequest)
 	}
 
 	selected := m.selectByQuotaWeight(ctx, candidates)
+	selected = prioritizePreferredProvider(selected, req.PreferredProvider)
 
 	for _, cfg := range selected {
 		allowed, incremented := m.tryReserveQuota(ctx, cfg)
@@ -225,6 +226,30 @@ func mergeWeightedResults(withQuota, withoutQuota []weighted, capacity int) []Pr
 		result = append(result, item.cfg)
 	}
 	return result
+}
+
+// prioritizePreferredProvider places the requested partner first while preserving
+// the quota-weighted failover order of all remaining candidates.
+func prioritizePreferredProvider(candidates []ProviderConfig, preferred string) []ProviderConfig {
+	pref := strings.ToLower(strings.TrimSpace(preferred))
+	if pref == "" || pref == "auto" || len(candidates) <= 1 {
+		return candidates
+	}
+	out := make([]ProviderConfig, 0, len(candidates))
+	for _, c := range candidates {
+		if strings.EqualFold(c.Type, pref) {
+			out = append(out, c)
+		}
+	}
+	if len(out) == 0 {
+		return candidates
+	}
+	for _, c := range candidates {
+		if !strings.EqualFold(c.Type, pref) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func (m *Manager) isProviderAvailable(cfg ProviderConfig) bool {
