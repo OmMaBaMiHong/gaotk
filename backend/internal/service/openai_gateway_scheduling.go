@@ -349,6 +349,13 @@ func openAICompositePoolAllowsAccount(ctx context.Context, account *Account) boo
 // 单平台请求保持原 NormalizeOpenAICompatiblePlatform 相等语义；
 // 池请求改为候选池成员校验（池 immutable，选号/重试不塌缩）。
 func openAISchedulingPlatformMatchesAccount(ctx context.Context, account *Account, platform string) bool {
+	if CompositeModelPoolFromContext(ctx) {
+		if account == nil || !account.IsOpenAICompatible() || compositePoolPlatformDenied(ctx, account.Platform) {
+			return false
+		}
+		publicModel, _ := RequestedPublicModelFromContext(ctx)
+		return compositeChatAccountClaimsModel(account, publicModel)
+	}
 	if openAICompositePoolActive(ctx) {
 		return openAICompositePoolAllowsAccount(ctx, account)
 	}
@@ -476,11 +483,7 @@ func isOpenAICompatibleAccountEligibleForRequestBeforeProfit(ctx context.Context
 }
 
 func openAIAccountMatchesRoutingPlatform(ctx context.Context, account *Account, platform string) bool {
-	if CompositeModelPoolFromContext(ctx) {
-		publicModel, _ := RequestedPublicModelFromContext(ctx)
-		return compositeChatAccountClaimsModel(account, publicModel)
-	}
-	return account.IsOpenAICompatible() && account.Platform == NormalizeOpenAICompatiblePlatform(platform)
+	return account != nil && account.IsOpenAICompatible() && openAISchedulingPlatformMatchesAccount(ctx, account, platform)
 }
 
 var compositeModelPoolPlatforms = domain.PlatformIDsWhere(func(spec domain.PlatformSpec) bool {

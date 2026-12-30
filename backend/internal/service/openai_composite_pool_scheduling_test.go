@@ -1128,3 +1128,29 @@ func TestOpenAICompositePool_LegacySchedulerPoolPreviousResponseIDOwners(t *test
 	require.NoError(t, err)
 	require.EqualValues(t, 39001, bound)
 }
+
+func TestOpenAISchedulingPlatformMatchesAccount_CompositeModelPoolAllowsCrossPlatformClaimant(t *testing.T) {
+	ctx := WithCompositeRouteDecision(context.Background(), CompositeRouteDecision{
+		Matched:        true,
+		ModelPool:      true,
+		Source:         CompositeRouteSourceExplicit,
+		GroupID:        12,
+		PublicModel:    "deepseek-flash",
+		TargetPlatform: PlatformOpenAI,
+		UpstreamModel:  "deepseek-flash",
+		Endpoint:       CompositeRouteEndpointChatCompletions,
+	})
+	opencodeAcc := compositePoolTestAccount(171, PlatformOpenCodeGo, 12, 0, map[string]any{
+		"deepseek-flash": "deepseek-v4.1-flash",
+	})
+	openaiAcc := compositePoolTestAccount(134, PlatformOpenAI, 12, 0, map[string]any{
+		"gpt-6-sol": "gpt-6-sol",
+	})
+
+	require.True(t, openAISchedulingPlatformMatchesAccount(ctx, &opencodeAcc, PlatformOpenAI))
+	require.True(t, openAIAccountMatchesRoutingPlatform(ctx, &opencodeAcc, PlatformOpenAI))
+	require.False(t, openAISchedulingPlatformMatchesAccount(ctx, &openaiAcc, PlatformOpenAI))
+
+	deniedCtx := WithCompositePoolDeniedPlatforms(ctx, []string{PlatformOpenCodeGo})
+	require.False(t, openAISchedulingPlatformMatchesAccount(deniedCtx, &opencodeAcc, PlatformOpenAI))
+}
