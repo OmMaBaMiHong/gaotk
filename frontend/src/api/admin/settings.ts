@@ -1596,7 +1596,7 @@ export async function updateBetaPolicySettings(
 // --- Web Search Emulation Config ---
 
 export interface WebSearchProviderConfig {
-  type: "brave" | "tavily" | "exa" | "searchapi";
+  type: "bocha" | "brave" | "tavily" | "exa" | "searchapi";
   api_key: string;
   api_key_configured: boolean;
   quota_limit: number | null;
@@ -1608,6 +1608,8 @@ export interface WebSearchProviderConfig {
 
 export interface WebSearchEmulationConfig {
   enabled: boolean;
+  default_provider?: string;
+  active_default_provider?: string;
   providers: WebSearchProviderConfig[];
 }
 
@@ -1636,10 +1638,15 @@ export async function updateWebSearchEmulationConfig(
 
 export async function testWebSearchEmulation(
   query: string,
+  provider?: string,
 ): Promise<WebSearchTestResult> {
+  const payload: { query: string; provider?: string } = { query };
+  if (provider && provider.trim()) {
+    payload.provider = provider.trim();
+  }
   const { data } = await apiClient.post<WebSearchTestResult>(
     "/admin/settings/web-search-emulation/test",
-    { query },
+    payload,
   );
   return data;
 }

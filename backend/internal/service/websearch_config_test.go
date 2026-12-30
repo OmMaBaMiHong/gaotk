@@ -264,3 +264,41 @@ func TestResetWebSearchUsage_NilManager(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "not initialized")
 }
+
+func TestWebSearchConfig_DefaultProviderValidationAndResolution(t *testing.T) {
+	cfg := &WebSearchEmulationConfig{
+		Enabled:         true,
+		DefaultProvider: "bocha",
+		Providers: []WebSearchProviderConfig{
+			{Type: "tavily", APIKey: "k1"},
+			{Type: "bocha", APIKey: "k2"},
+		},
+	}
+	require.NoError(t, validateWebSearchConfig(cfg))
+	require.Equal(t, "bocha", cfg.ResolvedDefaultProvider())
+
+	// Unknown default_provider is rejected.
+	bad := &WebSearchEmulationConfig{DefaultProvider: "unknown"}
+	require.ErrorContains(t, validateWebSearchConfig(bad), "default_provider: invalid type")
+
+	// DefaultProvider not present in Providers normalizes to first provider.
+	missing := &WebSearchEmulationConfig{
+		Enabled:         true,
+		DefaultProvider: "exa",
+		Providers:       []WebSearchProviderConfig{{Type: "bocha", APIKey: "k1"}},
+	}
+	require.NoError(t, validateWebSearchConfig(missing))
+	require.Equal(t, "bocha", missing.DefaultProvider)
+
+	// PopulateWebSearchUsage exposes active_default_provider without mutating original.
+	SetWebSearchManager(nil)
+	out := PopulateWebSearchUsage(context.Background(), &WebSearchEmulationConfig{
+		Enabled: true,
+		Providers: []WebSearchProviderConfig{
+			{Type: "tavily", APIKey: ""},
+			{Type: "bocha", APIKey: "k2"},
+		},
+	})
+	require.Equal(t, "bocha", out.ActiveDefaultProvider)
+	require.Equal(t, "bocha", out.DefaultProvider)
+}

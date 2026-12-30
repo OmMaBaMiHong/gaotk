@@ -88,7 +88,7 @@ func ProvideRouter(
 			}
 			configs = append(configs, pc)
 		}
-		service.SetWebSearchManager(websearch.NewManager(configs, redisClient))
+		service.SetWebSearchManager(websearch.NewManagerWithDefault(configs, cfg.ResolvedDefaultProvider(), redisClient))
 	})
 
 	SetupRouter(r, handlers, jwtAuth, optionalJWTAuth, adminAuth, apiKeyAuth, auditLog, stepUpAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg, redisClient)

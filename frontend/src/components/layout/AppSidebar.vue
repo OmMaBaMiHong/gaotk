@@ -819,6 +819,7 @@ const adminNavItems = computed((): NavItem[] => {
       expandOnly: true,
       children: [
         { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon },
+        { path: '/admin/channels/web-search', label: t('nav.webSearchRouting'), icon: GlobeIcon },
         monitor,
       ],
     },

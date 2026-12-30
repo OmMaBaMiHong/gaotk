@@ -321,3 +321,21 @@ func TestManager_ResetUsage_NilRedis(t *testing.T) {
 	err := m.ResetUsage(context.Background(), "brave")
 	require.NoError(t, err)
 }
+
+func TestNewManagerWithDefault_PrioritizesUnlimitedDefaultProvider(t *testing.T) {
+	m := NewManagerWithDefault([]ProviderConfig{
+		{Type: "bocha", APIKey: "k1", QuotaLimit: 0},
+		{Type: "tavily", APIKey: "k2", QuotaLimit: 1000},
+	}, "bocha", nil)
+	require.Equal(t, "bocha", m.DefaultProvider())
+	selected := m.selectByQuotaWeight(context.Background(), m.configs)
+	// Without default override, quota-weighted order puts tavily before unlimited bocha.
+	require.Equal(t, "tavily", selected[0].Type)
+	// Applying defaultProvider moves bocha to #1 ahead of tavily.
+	ordered := prioritizePreferredProvider(selected, m.DefaultProvider())
+	require.Equal(t, "bocha", ordered[0].Type)
+	require.Equal(t, "tavily", ordered[1].Type)
+	// Explicit request PreferredProvider still overrides the default.
+	explicit := prioritizePreferredProvider(selected, "tavily")
+	require.Equal(t, "tavily", explicit[0].Type)
+}

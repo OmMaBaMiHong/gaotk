@@ -545,6 +545,17 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/channels/web-search',
+    name: 'AdminWebSearchRouting',
+    component: () => import('@/views/admin/WebSearchRoutingView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Web Search Routing',
+      titleKey: 'nav.webSearchRouting'
+    }
+  },
+  {
     path: '/admin/channels/monitor',
     name: 'AdminChannelMonitor',
     component: () => import('@/views/admin/ChannelMonitorView.vue'),

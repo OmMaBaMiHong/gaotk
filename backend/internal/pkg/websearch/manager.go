@@ -30,10 +30,12 @@ type ProviderConfig struct {
 	ExpiresAt    *int64 `json:"expires_at,omitempty"`    // optional expiration (unix seconds)
 }
 
-// Manager selects providers by quota-weighted load balancing and tracks quota via Redis.
+// Manager selects providers with an explicit default primary provider (falling back to
+// quota-weighted failover ordering) and tracks quota via Redis.
 type Manager struct {
-	configs []ProviderConfig
-	redis   *redis.Client
+	configs         []ProviderConfig
+	defaultProvider string
+	redis           *redis.Client
 
 	clientMu    sync.Mutex
 	clientCache map[string]*http.Client
@@ -75,13 +77,29 @@ return val
 // NewManager creates a Manager with the given provider configs and Redis client.
 // Provider order is preserved as-is; selectByQuotaWeight handles load balancing.
 func NewManager(configs []ProviderConfig, redisClient *redis.Client) *Manager {
+	return NewManagerWithDefault(configs, "", redisClient)
+}
+
+// NewManagerWithDefault creates a Manager with an explicit default primary provider
+// that is always attempted first (even when unlimited / quota_limit=0) when the caller
+// does not specify a PreferredProvider.
+func NewManagerWithDefault(configs []ProviderConfig, defaultProvider string, redisClient *redis.Client) *Manager {
 	copied := make([]ProviderConfig, len(configs))
 	copy(copied, configs)
 	return &Manager{
-		configs:     copied,
-		redis:       redisClient,
-		clientCache: make(map[string]*http.Client),
+		configs:         copied,
+		defaultProvider: strings.ToLower(strings.TrimSpace(defaultProvider)),
+		redis:           redisClient,
+		clientCache:     make(map[string]*http.Client),
 	}
+}
+
+// DefaultProvider returns the configured default primary provider type, if any.
+func (m *Manager) DefaultProvider() string {
+	if m == nil {
+		return ""
+	}
+	return m.defaultProvider
 }
 
 // SearchWithBestProvider selects a provider using quota-weighted load balancing,
@@ -98,7 +116,11 @@ func (m *Manager) SearchWithBestProvider(ctx context.Context, req SearchRequest)
 	}
 
 	selected := m.selectByQuotaWeight(ctx, candidates)
-	selected = prioritizePreferredProvider(selected, req.PreferredProvider)
+	pref := strings.TrimSpace(req.PreferredProvider)
+	if pref == "" || strings.EqualFold(pref, "auto") {
+		pref = m.defaultProvider
+	}
+	selected = prioritizePreferredProvider(selected, pref)
 
 	for _, cfg := range selected {
 		allowed, incremented := m.tryReserveQuota(ctx, cfg)
@@ -381,8 +403,13 @@ func (m *Manager) TestSearch(ctx context.Context, req SearchRequest) (*SearchRes
 	if strings.TrimSpace(req.Query) == "" {
 		return nil, "", fmt.Errorf("websearch: empty search query")
 	}
+	pref := strings.TrimSpace(req.PreferredProvider)
+	if pref == "" || strings.EqualFold(pref, "auto") {
+		pref = m.defaultProvider
+	}
+	ordered := prioritizePreferredProvider(m.configs, pref)
 	var failures []error
-	for _, cfg := range m.configs {
+	for _, cfg := range ordered {
 		if !m.isProviderAvailable(cfg) {
 			continue
 		}

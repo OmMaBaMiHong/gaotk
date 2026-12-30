@@ -5892,14 +5892,22 @@
           <!-- Web Search Emulation -->
           <div class="card">
             <div
-              class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
+              class="flex items-center justify-between gap-4 border-b border-gray-100 px-6 py-4 dark:border-dark-700"
             >
-              <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
-                {{ t("admin.settings.webSearchEmulation.title") }}
-              </h2>
-              <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                {{ t("admin.settings.webSearchEmulation.description") }}
-              </p>
+              <div>
+                <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+                  {{ t("admin.settings.webSearchEmulation.title") }}
+                </h2>
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                  {{ t("admin.settings.webSearchEmulation.description") }}
+                </p>
+              </div>
+              <router-link
+                to="/admin/channels/web-search"
+                class="btn btn-secondary btn-sm whitespace-nowrap"
+              >
+                {{ t("nav.webSearchRouting") }}
+              </router-link>
             </div>
             <div class="space-y-5 p-6">
               <!-- Global Toggle -->
@@ -10376,6 +10384,8 @@ const DEFAULT_WEB_SEARCH_QUOTA_LIMIT = 1000;
 
 const webSearchConfig = reactive<WebSearchEmulationConfig>({
   enabled: false,
+  default_provider: "",
+  active_default_provider: "",
   providers: [],
 });
 
@@ -10508,6 +10518,10 @@ async function loadWebSearchConfig() {
     ]);
     if (resp) {
       webSearchConfig.enabled = resp.enabled || false;
+      webSearchConfig.default_provider =
+        resp.default_provider || resp.active_default_provider || "";
+      webSearchConfig.active_default_provider =
+        resp.active_default_provider || "";
       webSearchConfig.providers = resp.providers || [];
     }
     webSearchProxies.value = proxiesResp.items || [];
@@ -10539,6 +10553,8 @@ async function saveWebSearchConfig(): Promise<boolean> {
     );
     await adminAPI.settings.updateWebSearchEmulationConfig({
       enabled: webSearchConfig.enabled,
+      default_provider:
+        webSearchConfig.default_provider || providers[0]?.type || "",
       providers,
     });
     return true;

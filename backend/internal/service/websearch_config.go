@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -16,8 +17,40 @@ import (
 
 // WebSearchEmulationConfig holds the global web search emulation configuration.
 type WebSearchEmulationConfig struct {
-	Enabled   bool                      `json:"enabled"`
-	Providers []WebSearchProviderConfig `json:"providers"`
+	Enabled               bool                      `json:"enabled"`
+	DefaultProvider       string                    `json:"default_provider,omitempty"`
+	ActiveDefaultProvider string                    `json:"active_default_provider,omitempty"` // read-only: resolved primary vendor
+	Providers             []WebSearchProviderConfig `json:"providers"`
+}
+
+// ResolvedDefaultProvider returns the effective primary provider type.
+// Prefers DefaultProvider when it matches a provider with a configured key;
+// falls back to the first provider with a key, then the first listed provider.
+func (c *WebSearchEmulationConfig) ResolvedDefaultProvider() string {
+	if c == nil || len(c.Providers) == 0 {
+		return ""
+	}
+	def := strings.ToLower(strings.TrimSpace(c.DefaultProvider))
+	if def != "" {
+		for _, p := range c.Providers {
+			if strings.EqualFold(p.Type, def) && (p.APIKey != "" || p.APIKeyConfigured) {
+				return p.Type
+			}
+		}
+	}
+	for _, p := range c.Providers {
+		if p.APIKey != "" || p.APIKeyConfigured {
+			return p.Type
+		}
+	}
+	if def != "" {
+		for _, p := range c.Providers {
+			if strings.EqualFold(p.Type, def) {
+				return p.Type
+			}
+		}
+	}
+	return c.Providers[0].Type
 }
 
 // WebSearchProviderConfig describes a single search provider (Brave, Tavily, Exa or SearchApi).
@@ -48,6 +81,11 @@ func validateWebSearchConfig(cfg *WebSearchEmulationConfig) error {
 	if cfg == nil {
 		return nil
 	}
+	cfg.DefaultProvider = strings.ToLower(strings.TrimSpace(cfg.DefaultProvider))
+	cfg.ActiveDefaultProvider = ""
+	if cfg.DefaultProvider != "" && !validProviderTypes[cfg.DefaultProvider] {
+		return fmt.Errorf("default_provider: invalid type %q", cfg.DefaultProvider)
+	}
 	if len(cfg.Providers) > maxWebSearchProviders {
 		return fmt.Errorf("too many providers (max %d)", maxWebSearchProviders)
 	}
@@ -63,6 +101,9 @@ func validateWebSearchConfig(cfg *WebSearchEmulationConfig) error {
 			return fmt.Errorf("provider[%d]: duplicate type %q", i, p.Type)
 		}
 		seen[p.Type] = true
+	}
+	if len(cfg.Providers) > 0 && cfg.DefaultProvider != "" && !seen[cfg.DefaultProvider] {
+		cfg.DefaultProvider = cfg.Providers[0].Type
 	}
 	return nil
 }
@@ -279,16 +320,21 @@ type WebSearchTestResult struct {
 // Uses Manager.TestSearch which bypasses quota tracking.
 const testSearchTimeout = 15 * time.Second
 
-func TestWebSearch(ctx context.Context, query string) (*WebSearchTestResult, error) {
+func TestWebSearch(ctx context.Context, query string, preferredProvider ...string) (*WebSearchTestResult, error) {
 	mgr := getWebSearchManager()
 	if mgr == nil {
 		return nil, fmt.Errorf("web search: manager not initialized, save config first")
 	}
+	pref := ""
+	if len(preferredProvider) > 0 {
+		pref = strings.TrimSpace(preferredProvider[0])
+	}
 	testCtx, cancel := context.WithTimeout(ctx, testSearchTimeout)
 	defer cancel()
 	resp, providerName, err := mgr.TestSearch(testCtx, websearch.SearchRequest{
-		Query:      query,
-		MaxResults: webSearchDefaultMaxResults,
+		Query:             query,
+		MaxResults:        webSearchDefaultMaxResults,
+		PreferredProvider: pref,
 	})
 	if err != nil {
 		return nil, err
@@ -318,6 +364,10 @@ func PopulateWebSearchUsage(ctx context.Context, cfg *WebSearchEmulationConfig) 
 			used, _ := mgr.GetUsage(ctx, p.Type)
 			out.Providers[i].QuotaUsed = used
 		}
+	}
+	out.ActiveDefaultProvider = out.ResolvedDefaultProvider()
+	if out.DefaultProvider == "" && out.ActiveDefaultProvider != "" {
+		out.DefaultProvider = out.ActiveDefaultProvider
 	}
 	return &out
 }
@@ -352,6 +402,10 @@ func SanitizeWebSearchConfig(ctx context.Context, cfg *WebSearchEmulationConfig)
 			used, _ := mgr.GetUsage(ctx, p.Type)
 			out.Providers[i].QuotaUsed = used
 		}
+	}
+	out.ActiveDefaultProvider = out.ResolvedDefaultProvider()
+	if out.DefaultProvider == "" && out.ActiveDefaultProvider != "" {
+		out.DefaultProvider = out.ActiveDefaultProvider
 	}
 	return &out
 }
