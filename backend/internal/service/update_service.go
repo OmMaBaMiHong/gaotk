@@ -67,10 +67,17 @@ type UpdateService struct {
 	githubClient   GitHubReleaseClient
 	currentVersion string
 	buildType      string // "source" for manual builds, "release" for CI builds
+	managedByImage bool
 
 	// Optional test seams; nil uses production sysutil implementations.
 	executablePathFn func() (string, error)
 	verifyBinaryFn   func(ctx context.Context, path string) error
+}
+
+// SetManagedByImage disables upstream GitHub self-update and rollback checks for
+// custom fork image deployments so admins cannot overwrite the fork binary.
+func (s *UpdateService) SetManagedByImage(managed bool) {
+	s.managedByImage = managed
 }
 
 // NewUpdateService creates a new UpdateService
@@ -137,6 +144,15 @@ type GitHubAsset struct {
 
 // CheckUpdate checks for available updates
 func (s *UpdateService) CheckUpdate(ctx context.Context, force bool) (*UpdateInfo, error) {
+	if s.managedByImage {
+		return &UpdateInfo{
+			CurrentVersion: s.currentVersion,
+			LatestVersion:  s.currentVersion,
+			HasUpdate:      false,
+			BuildType:      "source",
+		}, nil
+	}
+
 	// Try cache first
 	if !force {
 		if cached, err := s.getFromCache(ctx); err == nil && cached != nil {
@@ -169,6 +185,10 @@ func (s *UpdateService) CheckUpdate(ctx context.Context, force bool) (*UpdateInf
 // PerformUpdate downloads and applies the update
 // Uses atomic file replacement pattern for safe in-place updates
 func (s *UpdateService) PerformUpdate(ctx context.Context) error {
+	if s.managedByImage {
+		return infraerrors.Forbidden("MANAGED_DEPLOYMENT", "custom fork image deployment; update via Docker image release")
+	}
+
 	info, err := s.CheckUpdate(ctx, true)
 	if err != nil {
 		return err
@@ -372,6 +392,10 @@ func (s *UpdateService) ListRollbackVersions(ctx context.Context) ([]RollbackVer
 // The target must be one of the versions returned by ListRollbackVersions;
 // anything else (including the current version) is rejected.
 func (s *UpdateService) RollbackToVersion(ctx context.Context, version string) error {
+	if s.managedByImage {
+		return infraerrors.Forbidden("MANAGED_DEPLOYMENT", "custom fork image deployment; update via Docker image release")
+	}
+
 	target := strings.TrimPrefix(strings.TrimSpace(version), "v")
 	if target == "" {
 		return ErrRollbackVersionNotAllowed

@@ -360,3 +360,29 @@ func TestUpdateServicePerformUpdateAndImmediateRollbackUsesCanonicalExePath(t *t
 	_, err = os.Stat(exePath + ".backup")
 	require.True(t, os.IsNotExist(err))
 }
+
+func TestUpdateService_ManagedByImageBlocksUpstreamUpdate(t *testing.T) {
+	gh := &updateServiceGitHubClientStub{
+		release: &GitHubRelease{TagName: "v9.9.9", Name: "v9.9.9"},
+		recentReleases: []*GitHubRelease{
+			{TagName: "v0.1.0"},
+		},
+	}
+	svc := NewUpdateService(&updateServiceCacheStub{}, gh, "0.2.33", "release")
+	svc.SetManagedByImage(true)
+
+	info, err := svc.CheckUpdate(context.Background(), true)
+	require.NoError(t, err)
+	require.Equal(t, "0.2.33", info.CurrentVersion)
+	require.Equal(t, "0.2.33", info.LatestVersion)
+	require.False(t, info.HasUpdate)
+	require.Equal(t, "source", info.BuildType)
+
+	err = svc.PerformUpdate(context.Background())
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "custom fork image deployment")
+
+	err = svc.RollbackToVersion(context.Background(), "0.1.0")
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "custom fork image deployment")
+}
