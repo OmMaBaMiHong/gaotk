@@ -21,7 +21,9 @@ import (
 
 // ProviderConfig holds the configuration for a single search provider.
 type ProviderConfig struct {
-	Type         string `json:"type"`                    // ProviderTypeBrave | ProviderTypeTavily | ProviderTypeExa | ProviderTypeSearchAPI
+	Type         string `json:"type"`                    // ProviderTypeDeepSeek | Bocha | Tavily | Exa | Brave | SearchAPI
+	BaseURL      string `json:"base_url,omitempty"`      // optional custom base URL override
+	Enabled      *bool  `json:"enabled,omitempty"`       // nil = enabled (legacy compatibility)
 	APIKey       string `json:"api_key"`                 // secret
 	QuotaLimit   int64  `json:"quota_limit"`             // 0 = unlimited
 	SubscribedAt *int64 `json:"subscribed_at,omitempty"` // subscription start (unix seconds); quota resets monthly from this date
@@ -275,6 +277,9 @@ func prioritizePreferredProvider(candidates []ProviderConfig, preferred string) 
 }
 
 func (m *Manager) isProviderAvailable(cfg ProviderConfig) bool {
+	if cfg.Enabled != nil && !*cfg.Enabled {
+		return false
+	}
 	if cfg.APIKey == "" {
 		return false
 	}
@@ -536,6 +541,18 @@ func (m *Manager) HasAvailableProviders() bool {
 
 func (m *Manager) buildProvider(cfg ProviderConfig, client *http.Client) Provider {
 	switch cfg.Type {
+	case deepseekProviderName:
+		return NewDeepSeekProvider(cfg.APIKey, cfg.BaseURL, client)
+	case bochaProviderName:
+		bp := NewBochaProvider(cfg.APIKey, client)
+		if u := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/"); u != "" {
+			if strings.HasSuffix(u, "/v1/web-search") {
+				bp.endpoint = u
+			} else {
+				bp.endpoint = strings.TrimSuffix(u, "/v1") + "/v1/web-search"
+			}
+		}
+		return bp
 	case braveProviderName:
 		return NewBraveProvider(cfg.APIKey, client)
 	case tavilyProviderName:
@@ -544,8 +561,6 @@ func (m *Manager) buildProvider(cfg ProviderConfig, client *http.Client) Provide
 		return NewExaProvider(cfg.APIKey, client)
 	case searchAPIProviderName:
 		return NewSearchAPIProvider(cfg.APIKey, client)
-	case bochaProviderName:
-		return NewBochaProvider(cfg.APIKey, client)
 	default:
 		slog.Warn("websearch: unknown provider type, falling back to brave",
 			"type", cfg.Type)

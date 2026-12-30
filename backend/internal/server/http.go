@@ -63,13 +63,15 @@ func ProvideRouter(
 		}
 		configs := make([]websearch.ProviderConfig, 0, len(cfg.Providers))
 		for _, p := range cfg.Providers {
-			if p.APIKey == "" {
+			if p.APIKey == "" || (p.Enabled != nil && !*p.Enabled) {
 				continue
 			}
 			pc := websearch.ProviderConfig{
 				Type:       p.Type,
-				APIKey:     p.APIKey,
+				BaseURL:    p.BaseURL,
+				Enabled:    p.Enabled,
 				QuotaLimit: derefInt64(p.QuotaLimit),
+				APIKey:     p.APIKey,
 				ExpiresAt:  p.ExpiresAt,
 			}
 			if p.SubscribedAt != nil {

@@ -5977,6 +5977,7 @@
                       <Select
                         v-model="provider.type"
                         :options="[
+                          { value: 'deepseek', label: 'DeepSeek Search' },
                           { value: 'bocha', label: 'Bocha (博查 AI)' },
                           { value: 'tavily', label: 'Tavily' },
                           { value: 'exa', label: 'Exa' },

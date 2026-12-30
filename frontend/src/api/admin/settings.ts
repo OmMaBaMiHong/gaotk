@@ -1595,8 +1595,19 @@ export async function updateBetaPolicySettings(
 
 // --- Web Search Emulation Config ---
 
+export type WebSearchProviderType =
+  | "deepseek"
+  | "bocha"
+  | "tavily"
+  | "exa"
+  | "brave"
+  | "searchapi";
+
 export interface WebSearchProviderConfig {
-  type: "bocha" | "brave" | "tavily" | "exa" | "searchapi";
+  type: WebSearchProviderType;
+  name?: string;
+  base_url?: string;
+  enabled?: boolean;
   api_key: string;
   api_key_configured: boolean;
   quota_limit: number | null;

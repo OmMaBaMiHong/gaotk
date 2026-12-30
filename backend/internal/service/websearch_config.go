@@ -30,32 +30,43 @@ func (c *WebSearchEmulationConfig) ResolvedDefaultProvider() string {
 	if c == nil || len(c.Providers) == 0 {
 		return ""
 	}
+	isEnabled := func(p WebSearchProviderConfig) bool {
+		return p.Enabled == nil || *p.Enabled
+	}
 	def := strings.ToLower(strings.TrimSpace(c.DefaultProvider))
 	if def != "" {
 		for _, p := range c.Providers {
-			if strings.EqualFold(p.Type, def) && (p.APIKey != "" || p.APIKeyConfigured) {
+			if strings.EqualFold(p.Type, def) && isEnabled(p) && (p.APIKey != "" || p.APIKeyConfigured) {
 				return p.Type
 			}
 		}
 	}
 	for _, p := range c.Providers {
-		if p.APIKey != "" || p.APIKeyConfigured {
+		if isEnabled(p) && (p.APIKey != "" || p.APIKeyConfigured) {
 			return p.Type
 		}
 	}
 	if def != "" {
 		for _, p := range c.Providers {
-			if strings.EqualFold(p.Type, def) {
+			if strings.EqualFold(p.Type, def) && isEnabled(p) {
 				return p.Type
 			}
+		}
+	}
+	for _, p := range c.Providers {
+		if isEnabled(p) {
+			return p.Type
 		}
 	}
 	return c.Providers[0].Type
 }
 
-// WebSearchProviderConfig describes a single search provider (Brave, Tavily, Exa or SearchApi).
+// WebSearchProviderConfig describes a single search provider (DeepSeek, Bocha, Brave, Tavily, Exa or SearchApi).
 type WebSearchProviderConfig struct {
-	Type             string `json:"type"`                    // websearch.ProviderTypeBrave | Tavily | Exa | SearchAPI
+	Type             string `json:"type"`                    // websearch.ProviderTypeDeepSeek | Bocha | Brave | Tavily | Exa | SearchAPI
+	Name             string `json:"name,omitempty"`          // optional display label for admin CRUD table
+	BaseURL          string `json:"base_url,omitempty"`      // optional custom base URL override
+	Enabled          *bool  `json:"enabled,omitempty"`       // nil = enabled (legacy compatibility)
 	APIKey           string `json:"api_key,omitempty"`       // secret — omitted in API responses
 	APIKeyConfigured bool   `json:"api_key_configured"`      // read-only mask
 	QuotaLimit       *int64 `json:"quota_limit"`             // nil = unlimited, >0 = limited
@@ -70,11 +81,12 @@ type WebSearchProviderConfig struct {
 const maxWebSearchProviders = 10
 
 var validProviderTypes = map[string]bool{
-	websearch.ProviderTypeBrave:     true,
+	websearch.ProviderTypeDeepSeek:  true,
+	websearch.ProviderTypeBocha:     true,
 	websearch.ProviderTypeTavily:    true,
 	websearch.ProviderTypeExa:       true,
+	websearch.ProviderTypeBrave:     true,
 	websearch.ProviderTypeSearchAPI: true,
-	websearch.ProviderTypeBocha:     true,
 }
 
 func validateWebSearchConfig(cfg *WebSearchEmulationConfig) error {

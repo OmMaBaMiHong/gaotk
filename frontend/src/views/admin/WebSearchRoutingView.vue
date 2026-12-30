@@ -1,425 +1,640 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-5xl space-y-6">
-      <!-- Top Summary Banner -->
-      <div class="card overflow-hidden">
-        <div
-          class="flex flex-wrap items-center justify-between gap-4 border-b border-gray-100 px-6 py-4 dark:border-dark-700"
-        >
-          <div class="flex items-center gap-3">
-            <h1 class="text-lg font-semibold text-gray-900 dark:text-white">
-              联网搜索路由
-            </h1>
-            <span
-              class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
-              :class="
-                config.enabled && activeDefaultProvider
-                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
-                  : 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-300'
-              "
+    <TablePageLayout>
+      <template #filters>
+        <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+          <!-- Left: Search + Status Filter + Global Switch -->
+          <div class="flex flex-1 flex-wrap items-center gap-3">
+            <div class="relative w-full sm:w-64">
+              <Icon
+                name="search"
+                size="md"
+                class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
+              />
+              <input
+                v-model="searchQuery"
+                type="text"
+                placeholder="搜索渠道名称、厂商或地址..."
+                class="input pl-10"
+              />
+            </div>
+
+            <div class="w-36">
+              <Select
+                v-model="statusFilter"
+                :options="statusFilterOptions"
+                placeholder="全部状态"
+              />
+            </div>
+
+            <div
+              class="flex items-center gap-3 rounded-xl border border-gray-200 bg-white px-3.5 py-2 dark:border-dark-700 dark:bg-dark-800"
             >
-              {{ config.enabled ? '已启用' : '未启用' }}
-            </span>
+              <span class="whitespace-nowrap text-xs font-medium text-gray-600 dark:text-gray-300">
+                联网搜索总开关
+              </span>
+              <Toggle
+                :modelValue="config.enabled"
+                @update:modelValue="toggleGlobalEnabled"
+              />
+              <span
+                class="whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium"
+                :class="
+                  config.enabled && activeDefaultProvider
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                    : 'bg-gray-100 text-gray-500 dark:bg-dark-700 dark:text-gray-400'
+                "
+              >
+                {{
+                  activeDefaultProvider
+                    ? `默认: ${providerLabel(activeDefaultProvider)}`
+                    : "未就绪"
+                }}
+              </span>
+            </div>
           </div>
 
-          <div class="flex items-center gap-3">
-            <div class="flex items-center gap-2">
-              <span class="text-xs text-gray-500 dark:text-gray-400">总开关</span>
-              <Toggle v-model="config.enabled" />
-            </div>
+          <!-- Right: Actions -->
+          <div class="flex w-full flex-shrink-0 flex-wrap items-center justify-end gap-2 lg:w-auto">
             <button
               type="button"
-              class="btn btn-secondary btn-sm"
+              class="btn btn-secondary"
               :disabled="loading"
+              title="刷新"
               @click="loadConfig"
             >
-              刷新
+              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
             </button>
             <button
               type="button"
-              class="btn btn-secondary btn-sm"
+              class="btn btn-secondary"
               :disabled="loading || !config.enabled || config.providers.length === 0"
               @click="openTestDialog('')"
             >
-              测试默认路由
+              <Icon name="play" size="sm" class="mr-1.5" />
+              测试路由
             </button>
             <button
               type="button"
-              class="btn btn-primary btn-sm"
-              :disabled="loading || saving"
-              @click="saveConfig"
+              class="btn btn-primary"
+              :disabled="loading"
+              @click="openCreateDialog"
             >
-              {{ saving ? '保存中…' : '保存配置' }}
+              <Icon name="plus" size="md" class="mr-1.5" />
+              添加渠道
+            </button>
+          </div>
+        </div>
+      </template>
+
+      <template #table>
+        <DataTable
+          :columns="columns"
+          :data="filteredRows"
+          :loading="loading"
+          :clickable-rows="true"
+          row-key="type"
+          @rowClick="openDetailDialog"
+        >
+          <template #cell-priority="{ row }">
+            <div class="flex items-center gap-2" @click.stop>
+              <span class="w-6 font-mono text-xs text-gray-500 dark:text-gray-400">
+                #{{ rowIndex(row.type) + 1 }}
+              </span>
+              <div class="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  class="rounded p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 disabled:opacity-30 dark:hover:bg-dark-700 dark:hover:text-gray-200"
+                  :disabled="rowIndex(row.type) <= 0 || saving"
+                  title="上移"
+                  @click="moveRow(row.type, -1)"
+                >
+                  <Icon name="chevronUp" size="xs" />
+                </button>
+                <button
+                  type="button"
+                  class="rounded p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 disabled:opacity-30 dark:hover:bg-dark-700 dark:hover:text-gray-200"
+                  :disabled="rowIndex(row.type) >= config.providers.length - 1 || saving"
+                  title="下移"
+                  @click="moveRow(row.type, 1)"
+                >
+                  <Icon name="chevronDown" size="xs" />
+                </button>
+              </div>
+              <span
+                v-if="isDefault(row.type)"
+                class="inline-flex items-center rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-medium text-primary-700 dark:bg-primary-900/40 dark:text-primary-300"
+              >
+                默认首选
+              </span>
+            </div>
+          </template>
+
+          <template #cell-name="{ row }">
+            <div class="flex flex-col">
+              <span class="font-medium text-gray-900 dark:text-white">
+                {{ row.name || providerLabel(row.type) }}
+              </span>
+              <span class="font-mono text-xs text-gray-400 dark:text-gray-500">
+                {{ row.type }}
+              </span>
+            </div>
+          </template>
+
+          <template #cell-endpoint="{ row }">
+            <code
+              class="inline-block max-w-[260px] truncate rounded bg-gray-100 px-1.5 py-0.5 font-mono text-xs text-gray-700 dark:bg-dark-700 dark:text-gray-300"
+              :title="resolvedEndpoint(row)"
+            >
+              {{ resolvedEndpoint(row) }}
+            </code>
+          </template>
+
+          <template #cell-auth="{ row }">
+            <div class="flex flex-col items-start gap-1">
+              <span
+                class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium"
+                :class="
+                  row.api_key_configured || row.api_key
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                    : 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
+                "
+              >
+                {{ row.api_key_configured || row.api_key ? "Key 已配置" : "未配 Key" }}
+              </span>
+              <span class="text-xs text-gray-500 dark:text-gray-400">
+                {{ proxyName(row.proxy_id) }}
+              </span>
+            </div>
+          </template>
+
+          <template #cell-quota="{ row }">
+            <div class="flex w-36 flex-col gap-1">
+              <div class="flex items-center justify-between font-mono text-xs text-gray-600 dark:text-gray-300">
+                <span>{{ row.quota_used ?? 0 }}</span>
+                <span class="text-gray-400">
+                  / {{ row.quota_limit != null && row.quota_limit > 0 ? row.quota_limit : "∞" }}
+                </span>
+              </div>
+              <div
+                v-if="row.quota_limit != null && row.quota_limit > 0"
+                class="h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600"
+              >
+                <div
+                  class="h-full rounded-full transition-all"
+                  :class="
+                    quotaPercentage(row) > 90
+                      ? 'bg-red-500'
+                      : quotaPercentage(row) > 70
+                        ? 'bg-amber-500'
+                        : 'bg-emerald-500'
+                  "
+                  :style="{ width: `${Math.min(quotaPercentage(row), 100)}%` }"
+                />
+              </div>
+            </div>
+          </template>
+
+          <template #cell-enabled="{ row }">
+            <div @click.stop>
+              <Toggle
+                :modelValue="row.enabled !== false"
+                @update:modelValue="(val: boolean) => toggleProviderEnabled(row, val)"
+              />
+            </div>
+          </template>
+
+          <template #cell-actions="{ row }">
+            <div class="flex items-center gap-1" @click.stop>
+              <button
+                type="button"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
+                @click="openDetailDialog(row)"
+              >
+                <Icon name="eye" size="sm" />
+                <span class="text-xs">详情</span>
+              </button>
+              <button
+                v-if="!isDefault(row.type)"
+                type="button"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-primary-50 hover:text-primary-600 dark:hover:bg-primary-900/20 dark:hover:text-primary-400"
+                :disabled="saving"
+                @click="setDefaultProvider(row.type)"
+              >
+                <Icon name="checkCircle" size="sm" />
+                <span class="text-xs">设为默认</span>
+              </button>
+              <button
+                type="button"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-emerald-600 disabled:opacity-30 dark:hover:bg-dark-700 dark:hover:text-emerald-400"
+                :disabled="!config.enabled || row.enabled === false || !(row.api_key_configured || row.api_key)"
+                @click="openTestDialog(row.type)"
+              >
+                <Icon name="play" size="sm" />
+                <span class="text-xs">测试</span>
+              </button>
+              <button
+                type="button"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
+                @click="openEditDialog(row)"
+              >
+                <Icon name="edit" size="sm" />
+                <span class="text-xs">编辑</span>
+              </button>
+              <button
+                type="button"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
+                @click="confirmDelete(row)"
+              >
+                <Icon name="trash" size="sm" />
+                <span class="text-xs">删除</span>
+              </button>
+            </div>
+          </template>
+
+          <template #empty>
+            <EmptyState
+              title="暂无联网搜索渠道"
+              action-text="添加渠道"
+              @action="openCreateDialog"
+            />
+          </template>
+        </DataTable>
+      </template>
+
+      <template #pagination>
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400"
+        >
+          <span>
+            共 {{ config.providers.length }} 个渠道 · 统一网关入口：
+            <code class="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-gray-700 dark:bg-dark-700 dark:text-gray-200">
+              POST /v1/web_search
+            </code>
+          </span>
+          <span v-if="orderedChainText">故障转移链：{{ orderedChainText }}</span>
+        </div>
+      </template>
+    </TablePageLayout>
+
+    <!-- Detail Dialog -->
+    <BaseDialog
+      :show="showDetailDialog"
+      :title="detailRow ? `${detailRow.name || providerLabel(detailRow.type)} · 渠道详情` : '渠道详情'"
+      width="wide"
+      :close-on-click-outside="true"
+      @close="showDetailDialog = false"
+    >
+      <div v-if="detailRow" class="space-y-6">
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div class="rounded-xl border border-gray-200 bg-gray-50/70 p-3.5 dark:border-dark-700 dark:bg-dark-800/60">
+            <div class="text-xs text-gray-500 dark:text-gray-400">渠道名称</div>
+            <div class="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
+              {{ detailRow.name || providerLabel(detailRow.type) }}
+            </div>
+          </div>
+          <div class="rounded-xl border border-gray-200 bg-gray-50/70 p-3.5 dark:border-dark-700 dark:bg-dark-800/60">
+            <div class="text-xs text-gray-500 dark:text-gray-400">厂商标识</div>
+            <div class="mt-1 font-mono text-sm font-medium text-gray-900 dark:text-white">
+              {{ detailRow.type }}
+            </div>
+          </div>
+          <div class="rounded-xl border border-gray-200 bg-gray-50/70 p-3.5 dark:border-dark-700 dark:bg-dark-800/60">
+            <div class="text-xs text-gray-500 dark:text-gray-400">顺位 / 状态</div>
+            <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+              <span class="font-mono text-gray-700 dark:text-gray-200">
+                #{{ rowIndex(detailRow.type) + 1 }}
+              </span>
+              <span
+                v-if="isDefault(detailRow.type)"
+                class="rounded-full bg-primary-100 px-2 py-0.5 font-medium text-primary-700 dark:bg-primary-900/40 dark:text-primary-300"
+              >
+                默认首选
+              </span>
+              <span
+                class="rounded-full px-2 py-0.5 font-medium"
+                :class="
+                  detailRow.enabled !== false
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                    : 'bg-gray-200 text-gray-600 dark:bg-dark-700 dark:text-gray-300'
+                "
+              >
+                {{ detailRow.enabled !== false ? "已启用" : "已停用" }}
+              </span>
+            </div>
+          </div>
+          <div class="rounded-xl border border-gray-200 bg-gray-50/70 p-3.5 dark:border-dark-700 dark:bg-dark-800/60 sm:col-span-2">
+            <div class="text-xs text-gray-500 dark:text-gray-400">上游搜索端点</div>
+            <div class="mt-1 truncate font-mono text-xs text-gray-800 dark:text-gray-200" :title="resolvedEndpoint(detailRow)">
+              {{ resolvedEndpoint(detailRow) }}
+            </div>
+          </div>
+          <div class="rounded-xl border border-gray-200 bg-gray-50/70 p-3.5 dark:border-dark-700 dark:bg-dark-800/60">
+            <div class="text-xs text-gray-500 dark:text-gray-400">密钥 / 代理</div>
+            <div class="mt-1 flex items-center gap-2 text-xs">
+              <span
+                class="rounded-full px-2 py-0.5 font-medium"
+                :class="
+                  detailRow.api_key_configured || detailRow.api_key
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                    : 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
+                "
+              >
+                {{ detailRow.api_key_configured || detailRow.api_key ? "Key 已配置" : "未配 Key" }}
+              </span>
+              <span class="text-gray-600 dark:text-gray-300">{{ proxyName(detailRow.proxy_id) }}</span>
+            </div>
+          </div>
+          <div class="rounded-xl border border-gray-200 bg-gray-50/70 p-3.5 dark:border-dark-700 dark:bg-dark-800/60">
+            <div class="text-xs text-gray-500 dark:text-gray-400">当月配额用量</div>
+            <div class="mt-1 flex items-center justify-between gap-2">
+              <span class="font-mono text-sm text-gray-900 dark:text-white">
+                {{ detailRow.quota_used ?? 0 }} /
+                {{ detailRow.quota_limit != null && detailRow.quota_limit > 0 ? detailRow.quota_limit : "∞" }}
+              </span>
+              <button
+                v-if="(detailRow.quota_used ?? 0) > 0"
+                type="button"
+                class="text-xs text-primary-600 hover:underline dark:text-primary-400"
+                @click="handleResetUsage(detailRow.type)"
+              >
+                重置用量
+              </button>
+            </div>
+          </div>
+          <div class="rounded-xl border border-gray-200 bg-gray-50/70 p-3.5 dark:border-dark-700 dark:bg-dark-800/60">
+            <div class="text-xs text-gray-500 dark:text-gray-400">订阅起始日</div>
+            <div class="mt-1 font-mono text-sm text-gray-900 dark:text-white">
+              {{ formatDateDisplay(detailRow.subscribed_at) || "-" }}
+            </div>
+          </div>
+          <div class="rounded-xl border border-gray-200 bg-gray-50/70 p-3.5 dark:border-dark-700 dark:bg-dark-800/60">
+            <div class="text-xs text-gray-500 dark:text-gray-400">过期时间</div>
+            <div class="mt-1 font-mono text-sm text-gray-900 dark:text-white">
+              {{ formatDateDisplay(detailRow.expires_at) || "-" }}
+            </div>
+          </div>
+        </div>
+
+        <!-- Inline live search verification -->
+        <div class="rounded-xl border border-gray-200 p-4 dark:border-dark-700">
+          <div class="mb-3 flex items-center justify-between">
+            <span class="text-sm font-medium text-gray-900 dark:text-white">
+              在线检索测试
+            </span>
+            <code class="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-[11px] text-gray-600 dark:bg-dark-700 dark:text-gray-300">
+              POST /v1/web_search
+            </code>
+          </div>
+          <div class="flex gap-2">
+            <input
+              v-model="detailTestQuery"
+              type="text"
+              class="input flex-1 text-sm"
+              placeholder="输入测试关键词"
+              @keydown.enter="runDetailTest"
+            />
+            <button
+              type="button"
+              class="btn btn-primary btn-sm whitespace-nowrap"
+              :disabled="
+                detailTestLoading ||
+                !config.enabled ||
+                detailRow.enabled === false ||
+                !(detailRow.api_key_configured || detailRow.api_key)
+              "
+              @click="runDetailTest"
+            >
+              {{ detailTestLoading ? "检索中…" : "执行测试" }}
+            </button>
+          </div>
+          <div v-if="detailTestResult" class="mt-3 space-y-2">
+            <div class="flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
+              <span>
+                命中厂商：<strong>{{ providerLabel(detailTestResult.provider) }}</strong>
+                <code class="ml-1 font-mono opacity-80">({{ detailTestResult.provider }})</code>
+              </span>
+              <span>{{ detailTestResult.results?.length ?? 0 }} 条结果</span>
+            </div>
+            <div class="max-h-56 space-y-2 overflow-y-auto pr-1">
+              <a
+                v-for="(item, idx) in detailTestResult.results"
+                :key="idx"
+                :href="item.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="block rounded-lg border border-gray-200 p-2.5 hover:border-primary-400 dark:border-dark-600"
+              >
+                <div class="text-sm font-medium text-primary-600 dark:text-primary-400">
+                  {{ item.title }}
+                </div>
+                <div class="mt-0.5 truncate text-[11px] text-gray-400">{{ item.url }}</div>
+                <p v-if="item.snippet" class="mt-1 line-clamp-2 text-xs text-gray-600 dark:text-gray-300">
+                  {{ item.snippet }}
+                </p>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <template #footer>
+        <div class="flex w-full items-center justify-between gap-3">
+          <div>
+            <button
+              v-if="detailRow && !isDefault(detailRow.type)"
+              type="button"
+              class="btn btn-secondary"
+              :disabled="saving"
+              @click="setDefaultProvider(detailRow.type)"
+            >
+              设为默认首选
+            </button>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" class="btn btn-secondary" @click="showDetailDialog = false">
+              关闭
+            </button>
+            <button
+              v-if="detailRow"
+              type="button"
+              class="btn btn-primary"
+              @click="switchDetailToEdit"
+            >
+              编辑渠道
+            </button>
+          </div>
+        </div>
+      </template>
+    </BaseDialog>
+
+    <!-- Create / Edit Form Dialog -->
+    <BaseDialog
+      :show="showFormDialog"
+      :title="editingType ? `编辑搜索渠道 · ${providerLabel(editingType)}` : '添加联网搜索渠道'"
+      width="normal"
+      @close="closeFormDialog"
+    >
+      <form class="space-y-4" @submit.prevent="submitForm">
+        <div>
+          <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+            厂商
+          </label>
+          <Select
+            v-model="form.type"
+            :options="editingType ? PROVIDER_OPTIONS : availableProviderOptions"
+            :disabled="Boolean(editingType)"
+            @update:model-value="onFormTypeChange"
+          />
+        </div>
+
+        <div>
+          <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+            渠道名称
+          </label>
+          <input
+            v-model="form.name"
+            type="text"
+            class="input w-full"
+            :placeholder="providerLabel(form.type)"
+          />
+        </div>
+
+        <div>
+          <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+            接口 Base URL（可选）
+          </label>
+          <input
+            v-model="form.base_url"
+            type="text"
+            class="input w-full font-mono text-sm"
+            :placeholder="providerMeta(form.type).defaultBaseUrl"
+          />
+        </div>
+
+        <div>
+          <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+            API Key
+          </label>
+          <div class="relative">
+            <input
+              v-model="form.api_key"
+              :type="formKeyVisible ? 'text' : 'password'"
+              class="input w-full pr-14 font-mono text-sm"
+              :placeholder="form.api_key_configured ? '已配置，留空保持不变' : '请输入 API Key'"
+            />
+            <button
+              type="button"
+              class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+              @click="formKeyVisible = !formKeyVisible"
+            >
+              {{ formKeyVisible ? "隐藏" : "显示" }}
             </button>
           </div>
         </div>
 
-        <div class="grid gap-4 p-6 md:grid-cols-3">
-          <div class="rounded-xl border border-gray-200 bg-gray-50/70 p-4 dark:border-dark-600 dark:bg-dark-800/60">
-            <div class="text-xs font-medium text-gray-500 dark:text-gray-400">
-              当前默认首选厂商
-            </div>
-            <div class="mt-2 flex items-center gap-2">
-              <span
-                class="text-base font-semibold"
-                :class="
-                  activeDefaultProvider
-                    ? 'text-primary-600 dark:text-primary-400'
-                    : 'text-amber-600 dark:text-amber-400'
-                "
-              >
-                {{ activeDefaultProvider ? providerLabel(activeDefaultProvider) : '未配置' }}
-              </span>
-              <span
-                v-if="activeDefaultProvider"
-                class="rounded bg-primary-50 px-1.5 py-0.5 font-mono text-[11px] text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
-              >
-                {{ activeDefaultProvider }}
-              </span>
-            </div>
-          </div>
-
-          <div class="rounded-xl border border-gray-200 bg-gray-50/70 p-4 dark:border-dark-600 dark:bg-dark-800/60 md:col-span-2">
-            <div class="text-xs font-medium text-gray-500 dark:text-gray-400">
-              故障转移顺序链
-            </div>
-            <div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
-              <template v-if="orderedChain.length > 0">
-                <template v-for="(item, idx) in orderedChain" :key="item.type">
-                  <span
-                    class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium"
-                    :class="
-                      idx === 0
-                        ? 'border-primary-300 bg-primary-50 text-primary-700 dark:border-primary-700 dark:bg-primary-900/30 dark:text-primary-300'
-                        : item.api_key_configured || item.api_key
-                          ? 'border-gray-200 bg-white text-gray-700 dark:border-dark-600 dark:bg-dark-700 dark:text-gray-200'
-                          : 'border-dashed border-gray-300 bg-transparent text-gray-400 dark:border-dark-600'
-                    "
-                  >
-                    <span class="font-mono text-[11px] opacity-70">#{{ idx + 1 }}</span>
-                    <span>{{ providerLabel(item.type) }}</span>
-                    <span v-if="idx === 0" class="text-[10px] font-semibold">默认</span>
-                    <span
-                      v-else-if="!(item.api_key_configured || item.api_key)"
-                      class="text-[10px]"
-                    >
-                      无Key
-                    </span>
-                  </span>
-                  <span
-                    v-if="idx < orderedChain.length - 1"
-                    class="text-gray-400 dark:text-gray-500"
-                  >
-                    →
-                  </span>
-                </template>
-              </template>
-              <span v-else class="text-gray-400">暂无厂商</span>
-            </div>
-          </div>
-        </div>
-
-        <div
-          class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 bg-gray-50/50 px-6 py-2.5 text-xs text-gray-500 dark:border-dark-700 dark:bg-dark-800/40 dark:text-gray-400"
-        >
+        <div class="grid gap-4 sm:grid-cols-2">
           <div>
-            统一调用端点：<code class="rounded bg-white px-1.5 py-0.5 font-mono text-gray-700 dark:bg-dark-700 dark:text-gray-200">POST /v1/web_search</code>
+            <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+              月配额上限
+            </label>
+            <input
+              v-model="form.quota_limit"
+              type="number"
+              min="1"
+              class="input w-full"
+              placeholder="留空不限"
+            />
           </div>
-          <div>全分组 sk-... Key 通用，按调用用户余额计费</div>
+          <div>
+            <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+              订阅起始日
+            </label>
+            <input v-model="form.subscribed_at" type="date" class="input w-full" />
+          </div>
         </div>
-      </div>
 
-      <!-- Provider Pool -->
-      <div class="card">
-        <div
-          class="flex items-center justify-between border-b border-gray-100 px-6 py-4 dark:border-dark-700"
-        >
-          <h2 class="text-base font-semibold text-gray-900 dark:text-white">
-            搜索厂商池
-          </h2>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+              过期日期
+            </label>
+            <input v-model="form.expires_at" type="date" class="input w-full" />
+          </div>
+          <div>
+            <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+              代理（可选）
+            </label>
+            <ProxySelector v-model="form.proxy_id" :proxies="proxies" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-4 border-t border-gray-100 pt-4 dark:border-dark-700">
+          <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+            <Toggle v-model="form.enabled" />
+            <span>启用此渠道</span>
+          </label>
+          <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+            <Toggle v-model="form.is_default" />
+            <span>设为默认首选</span>
+          </label>
+        </div>
+      </form>
+
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <button type="button" class="btn btn-secondary" @click="closeFormDialog">
+            取消
+          </button>
           <button
             type="button"
-            class="btn btn-secondary btn-sm"
-            :disabled="loading"
-            @click="addProvider"
+            class="btn btn-primary"
+            :disabled="saving"
+            @click="submitForm"
           >
-            + 添加厂商
+            {{ saving ? "保存中…" : "保存" }}
           </button>
         </div>
+      </template>
+    </BaseDialog>
 
-        <div v-if="loading" class="p-8 text-center text-sm text-gray-400">
-          加载中…
-        </div>
-
-        <div v-else class="space-y-3 p-6">
-          <div
-            v-if="config.providers.length === 0"
-            class="rounded-xl border border-dashed border-gray-300 p-8 text-center text-sm text-gray-400 dark:border-dark-600"
-          >
-            暂无搜索厂商，请点击右上角「+ 添加厂商」。
-          </div>
-
-          <div
-            v-for="(provider, pIdx) in config.providers"
-            :key="`${provider.type}-${pIdx}`"
-            class="rounded-xl border transition-colors"
-            :class="
-              isDefault(provider.type)
-                ? 'border-primary-300 bg-primary-50/20 dark:border-primary-700/70 dark:bg-primary-900/10'
-                : 'border-gray-200 dark:border-dark-600'
-            "
-          >
-            <!-- Row Header -->
-            <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div class="flex flex-wrap items-center gap-2.5">
-                <span class="w-6 text-center font-mono text-xs text-gray-400">
-                  #{{ pIdx + 1 }}
-                </span>
-
-                <Select
-                  v-model="provider.type"
-                  :options="PROVIDER_OPTIONS"
-                  class="w-40"
-                  @update:model-value="onProviderTypeChange(pIdx)"
-                />
-
-                <span
-                  v-if="isDefault(provider.type)"
-                  class="inline-flex items-center rounded-full bg-primary-100 px-2.5 py-0.5 text-xs font-medium text-primary-700 dark:bg-primary-900/40 dark:text-primary-300"
-                >
-                  默认首选
-                </span>
-                <button
-                  v-else
-                  type="button"
-                  class="rounded-full border border-gray-200 px-2.5 py-0.5 text-xs text-gray-600 hover:border-primary-400 hover:text-primary-600 dark:border-dark-600 dark:text-gray-300 dark:hover:border-primary-500 dark:hover:text-primary-300"
-                  @click="setDefaultProvider(provider.type)"
-                >
-                  设为默认首选
-                </button>
-
-                <span
-                  class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px]"
-                  :class="
-                    provider.api_key_configured || provider.api_key
-                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
-                      : 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
-                  "
-                >
-                  {{ provider.api_key_configured || provider.api_key ? 'Key 已配置' : '未填 Key' }}
-                </span>
-
-                <span class="text-xs text-gray-400">
-                  {{ provider.quota_used ?? 0 }} /
-                  {{ provider.quota_limit != null && provider.quota_limit > 0 ? provider.quota_limit : '∞' }}
-                </span>
-              </div>
-
-              <div class="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  class="rounded p-1 text-xs text-gray-500 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-dark-700"
-                  :disabled="pIdx === 0"
-                  title="上移"
-                  @click="moveProvider(pIdx, -1)"
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  class="rounded p-1 text-xs text-gray-500 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-dark-700"
-                  :disabled="pIdx === config.providers.length - 1"
-                  title="下移"
-                  @click="moveProvider(pIdx, 1)"
-                >
-                  ↓
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-sm"
-                  :disabled="!config.enabled || !(provider.api_key_configured || provider.api_key)"
-                  @click="openTestDialog(provider.type)"
-                >
-                  测试此厂商
-                </button>
-                <button
-                  type="button"
-                  class="rounded px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-dark-700"
-                  @click="toggleExpand(pIdx)"
-                >
-                  {{ expanded[pIdx] ? '收起' : '配置' }}
-                </button>
-                <button
-                  type="button"
-                  class="rounded px-2 py-1 text-xs text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20"
-                  @click="removeProvider(pIdx)"
-                >
-                  删除
-                </button>
-              </div>
-            </div>
-
-            <!-- Expanded Fields -->
-            <div
-              v-if="expanded[pIdx]"
-              class="space-y-4 border-t border-gray-100 px-4 pb-4 pt-3 dark:border-dark-700"
-            >
-              <div>
-                <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
-                  API Key
-                </label>
-                <div class="relative">
-                  <input
-                    v-model="provider.api_key"
-                    :type="apiKeyVisible[pIdx] ? 'text' : 'password'"
-                    class="input w-full pr-20 text-sm"
-                    :placeholder="provider.api_key_configured ? '已保存（留空保持不变）' : '请输入 API Key'"
-                  />
-                  <div class="absolute inset-y-0 right-0 flex items-center gap-1 pr-2">
-                    <button
-                      type="button"
-                      class="rounded px-1.5 py-0.5 text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-200"
-                      @click="apiKeyVisible[pIdx] = !apiKeyVisible[pIdx]"
-                    >
-                      {{ apiKeyVisible[pIdx] ? '隐藏' : '显示' }}
-                    </button>
-                    <button
-                      v-if="provider.api_key"
-                      type="button"
-                      class="rounded px-1.5 py-0.5 text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-200"
-                      @click="copyApiKey(pIdx)"
-                    >
-                      复制
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="grid gap-3 md:grid-cols-2">
-                <div>
-                  <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
-                    月配额上限（留空 = ∞ 无限制）
-                  </label>
-                  <input
-                    v-model="provider.quota_limit"
-                    type="number"
-                    min="1"
-                    class="input w-full text-sm"
-                    placeholder="∞"
-                  />
-                </div>
-                <div>
-                  <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
-                    订阅起始日
-                  </label>
-                  <input
-                    :value="formatSubscribedAt(provider.subscribed_at)"
-                    type="date"
-                    class="input w-full text-sm"
-                    @input="
-                      provider.subscribed_at = parseSubscribedAt(
-                        ($event.target as HTMLInputElement).value,
-                      )
-                    "
-                  />
-                </div>
-              </div>
-
-              <div class="flex items-center gap-3">
-                <span class="text-xs text-gray-500">已用配额</span>
-                <div
-                  v-if="provider.quota_limit != null && provider.quota_limit > 0"
-                  class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600"
-                >
-                  <div
-                    class="h-full rounded-full transition-all"
-                    :class="
-                      quotaPercentage(provider) > 90
-                        ? 'bg-red-500'
-                        : quotaPercentage(provider) > 70
-                          ? 'bg-amber-500'
-                          : 'bg-emerald-500'
-                    "
-                    :style="{ width: `${Math.min(quotaPercentage(provider), 100)}%` }"
-                  />
-                </div>
-                <div v-else class="flex-1" />
-                <span class="font-mono text-xs text-gray-500">
-                  {{ provider.quota_used ?? 0 }} /
-                  {{ provider.quota_limit != null && provider.quota_limit > 0 ? provider.quota_limit : '∞' }}
-                </span>
-                <button
-                  v-if="(provider.quota_used ?? 0) > 0"
-                  type="button"
-                  class="text-xs text-primary-600 hover:text-primary-700"
-                  @click="resetUsage(pIdx)"
-                >
-                  重置用量
-                </button>
-              </div>
-
-              <div>
-                <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
-                  代理（可选）
-                </label>
-                <ProxySelector v-model="provider.proxy_id" :proxies="proxies" />
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Online Test Modal -->
-    <div
-      v-if="testDialogOpen"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-      @click.self="testDialogOpen = false"
+    <!-- Route / Provider Test Dialog -->
+    <BaseDialog
+      :show="testDialogOpen"
+      :title="testProvider ? `测试渠道 · ${providerLabel(testProvider)}` : '测试默认搜索路由'"
+      width="wide"
+      :close-on-click-outside="true"
+      @close="testDialogOpen = false"
     >
-      <div class="w-full max-w-xl rounded-xl bg-white p-6 shadow-xl dark:bg-dark-800">
-        <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-semibold text-gray-900 dark:text-white">
-            {{ testProvider ? `测试厂商：${providerLabel(testProvider)}` : '测试默认搜索路由' }}
-          </h3>
-          <button
-            type="button"
-            class="text-sm text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
-            @click="testDialogOpen = false"
-          >
-            关闭
-          </button>
-        </div>
-
+      <div class="space-y-4">
         <div class="flex gap-2">
           <input
             v-model="testQuery"
             type="text"
-            class="input flex-1 text-sm"
+            class="input flex-1"
             placeholder="输入测试关键词"
             @keydown.enter="runTest"
           />
           <button
             type="button"
-            class="btn btn-primary btn-sm whitespace-nowrap"
+            class="btn btn-primary whitespace-nowrap"
             :disabled="testLoading"
             @click="runTest"
           >
-            {{ testLoading ? '检索中…' : '执行测试' }}
+            {{ testLoading ? "检索中…" : "执行测试" }}
           </button>
         </div>
 
-        <div v-if="testResult" class="mt-4 space-y-3">
-          <div
-            class="flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
-          >
+        <div v-if="testResult" class="space-y-3">
+          <div class="flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
             <span>
-              本次实际命中厂商：<strong>{{ providerLabel(testResult.provider) }}</strong>
+              实际命中厂商：<strong>{{ providerLabel(testResult.provider) }}</strong>
               <code class="ml-1 font-mono opacity-80">({{ testResult.provider }})</code>
             </span>
             <span>{{ testResult.results?.length ?? 0 }} 条结果</span>
           </div>
 
-          <div class="max-h-72 space-y-2 overflow-y-auto pr-1">
+          <div class="max-h-80 space-y-2 overflow-y-auto pr-1">
             <a
               v-for="(item, idx) in testResult.results"
               :key="idx"
@@ -431,9 +646,7 @@
               <div class="text-sm font-medium text-primary-600 dark:text-primary-400">
                 {{ item.title }}
               </div>
-              <div class="mt-0.5 truncate text-[11px] text-gray-400">
-                {{ item.url }}
-              </div>
+              <div class="mt-0.5 truncate text-[11px] text-gray-400">{{ item.url }}</div>
               <p v-if="item.snippet" class="mt-1 line-clamp-2 text-xs text-gray-600 dark:text-gray-300">
                 {{ item.snippet }}
               </p>
@@ -441,7 +654,30 @@
           </div>
         </div>
       </div>
-    </div>
+
+      <template #footer>
+        <div class="flex justify-end">
+          <button type="button" class="btn btn-secondary" @click="testDialogOpen = false">
+            关闭
+          </button>
+        </div>
+      </template>
+    </BaseDialog>
+
+    <!-- Delete Confirmation -->
+    <ConfirmDialog
+      :show="showDeleteDialog"
+      title="删除联网搜索渠道"
+      :message="
+        deleteTarget
+          ? `确认删除「${deleteTarget.name || providerLabel(deleteTarget.type)} (${deleteTarget.type})」？`
+          : ''
+      "
+      confirm-text="删除"
+      :danger="true"
+      @confirm="executeDelete"
+      @cancel="showDeleteDialog = false"
+    />
   </AppLayout>
 </template>
 
@@ -451,34 +687,102 @@ import { adminAPI } from "@/api";
 import type {
   WebSearchEmulationConfig,
   WebSearchProviderConfig,
+  WebSearchProviderType,
   WebSearchTestResult,
 } from "@/api/admin/settings";
 import AppLayout from "@/components/layout/AppLayout.vue";
+import TablePageLayout from "@/components/layout/TablePageLayout.vue";
+import DataTable from "@/components/common/DataTable.vue";
+import BaseDialog from "@/components/common/BaseDialog.vue";
+import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
+import EmptyState from "@/components/common/EmptyState.vue";
 import ProxySelector from "@/components/common/ProxySelector.vue";
 import Select from "@/components/common/Select.vue";
 import Toggle from "@/components/common/Toggle.vue";
+import Icon from "@/components/icons/Icon.vue";
+import type { Column } from "@/components/common/types";
 import { useAppStore } from "@/stores/app";
 import type { Proxy } from "@/types";
 import { extractApiErrorMessage } from "@/utils/apiError";
 
-const PROVIDER_OPTIONS: Array<{ value: WebSearchProviderConfig["type"]; label: string }> = [
-  { value: "bocha", label: "Bocha (博查 AI)" },
-  { value: "tavily", label: "Tavily" },
-  { value: "exa", label: "Exa" },
-  { value: "brave", label: "Brave Search" },
-  { value: "searchapi", label: "SearchApi" },
+interface ProviderMeta {
+  value: WebSearchProviderType;
+  label: string;
+  defaultBaseUrl: string;
+  defaultPath: string;
+}
+
+const PROVIDER_META: ProviderMeta[] = [
+  {
+    value: "deepseek",
+    label: "DeepSeek Search",
+    defaultBaseUrl: "https://api.deepseek.com",
+    defaultPath: "/v1/tools/search",
+  },
+  {
+    value: "bocha",
+    label: "Bocha (博查 AI)",
+    defaultBaseUrl: "https://api.bochaai.com",
+    defaultPath: "/v1/web-search",
+  },
+  {
+    value: "tavily",
+    label: "Tavily",
+    defaultBaseUrl: "https://api.tavily.com",
+    defaultPath: "/search",
+  },
+  {
+    value: "exa",
+    label: "Exa",
+    defaultBaseUrl: "https://api.exa.ai",
+    defaultPath: "/search",
+  },
+  {
+    value: "brave",
+    label: "Brave Search",
+    defaultBaseUrl: "https://api.search.brave.com",
+    defaultPath: "/res/v1/web/search",
+  },
+  {
+    value: "searchapi",
+    label: "SearchApi",
+    defaultBaseUrl: "https://www.searchapi.io",
+    defaultPath: "/api/v1/search",
+  },
 ];
 
-const PROVIDER_LABEL_MAP = Object.fromEntries(
-  PROVIDER_OPTIONS.map((o) => [o.value, o.label]),
-) as Record<string, string>;
+const PROVIDER_META_MAP = Object.fromEntries(
+  PROVIDER_META.map((item) => [item.value, item]),
+) as Record<WebSearchProviderType, ProviderMeta>;
 
-const DEFAULT_QUOTA_LIMIT = 1000;
+const PROVIDER_OPTIONS = PROVIDER_META.map((item) => ({
+  value: item.value,
+  label: item.label,
+}));
+
+const statusFilterOptions = [
+  { value: "", label: "全部状态" },
+  { value: "enabled", label: "已启用" },
+  { value: "disabled", label: "已停用" },
+  { value: "missing_key", label: "未配 Key" },
+];
+
+const columns: Column[] = [
+  { key: "priority", label: "顺位" },
+  { key: "name", label: "渠道名称 / 厂商" },
+  { key: "endpoint", label: "接口地址" },
+  { key: "auth", label: "密钥 / 代理" },
+  { key: "quota", label: "配额用量" },
+  { key: "enabled", label: "启用" },
+  { key: "actions", label: "操作" },
+];
 
 const appStore = useAppStore();
 const loading = ref(true);
 const saving = ref(false);
 const proxies = ref<Proxy[]>([]);
+const searchQuery = ref("");
+const statusFilter = ref("");
 
 const config = reactive<WebSearchEmulationConfig>({
   enabled: false,
@@ -487,156 +791,386 @@ const config = reactive<WebSearchEmulationConfig>({
   providers: [],
 });
 
-const expanded = reactive<Record<number, boolean>>({});
-const apiKeyVisible = reactive<Record<number, boolean>>({});
+// Detail dialog
+const showDetailDialog = ref(false);
+const detailType = ref<WebSearchProviderType | null>(null);
+const detailTestQuery = ref("2026 AI search API");
+const detailTestLoading = ref(false);
+const detailTestResult = ref<WebSearchTestResult | null>(null);
 
+// Form dialog (Create / Edit)
+const showFormDialog = ref(false);
+const editingType = ref<WebSearchProviderType | null>(null);
+const formKeyVisible = ref(false);
+const form = reactive({
+  type: "deepseek" as WebSearchProviderType,
+  name: "",
+  base_url: "",
+  api_key: "",
+  api_key_configured: false,
+  quota_limit: "" as string | number,
+  subscribed_at: "",
+  expires_at: "",
+  proxy_id: null as number | null,
+  enabled: true,
+  is_default: false,
+});
+
+// Global / row test dialog
 const testDialogOpen = ref(false);
 const testProvider = ref("");
-const testQuery = ref("2026 AI Agent 最新进展");
+const testQuery = ref("2026 AI search API");
 const testLoading = ref(false);
 const testResult = ref<WebSearchTestResult | null>(null);
 
+// Delete confirmation
+const showDeleteDialog = ref(false);
+const deleteTarget = ref<WebSearchProviderConfig | null>(null);
+
+function providerMeta(type: string): ProviderMeta {
+  return (
+    PROVIDER_META_MAP[type as WebSearchProviderType] || PROVIDER_META[0]
+  );
+}
+
 function providerLabel(type: string): string {
-  return PROVIDER_LABEL_MAP[type] || type;
+  return PROVIDER_META_MAP[type as WebSearchProviderType]?.label || type;
+}
+
+function resolvedEndpoint(row: WebSearchProviderConfig): string {
+  const meta = providerMeta(row.type);
+  const custom = (row.base_url || "").trim().replace(/\/+$/, "");
+  if (!custom) {
+    return `${meta.defaultBaseUrl}${meta.defaultPath}`;
+  }
+  const stripped = custom.replace(/\/v1$/, "");
+  return meta.defaultPath.startsWith("/v1/")
+    ? `${stripped}${meta.defaultPath}`
+    : `${custom}${meta.defaultPath}`;
+}
+
+function proxyName(proxyId: number | null): string {
+  if (!proxyId) return "直连";
+  const found = proxies.value.find((p) => p.id === proxyId);
+  return found ? found.name : `代理 #${proxyId}`;
+}
+
+function rowIndex(type: string): number {
+  return config.providers.findIndex((p) => p.type === type);
+}
+
+function quotaPercentage(p: WebSearchProviderConfig): number {
+  if (!p.quota_limit || p.quota_limit <= 0) return 0;
+  return ((p.quota_used ?? 0) / p.quota_limit) * 100;
+}
+
+function formatDateInput(ts: number | null): string {
+  if (!ts) return "";
+  const d = new Date(ts * 1000);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toISOString().slice(0, 10);
+}
+
+function formatDateDisplay(ts: number | null): string {
+  return formatDateInput(ts);
+}
+
+function parseDateInput(value: string): number | null {
+  if (!value) return null;
+  const d = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return null;
+  return Math.floor(d.getTime() / 1000);
 }
 
 const activeDefaultProvider = computed(() => {
-  if (config.providers.length === 0) return "";
-  const chosen = (config.default_provider || "").trim();
-  if (
-    chosen &&
-    config.providers.some(
-      (p) => p.type === chosen && (p.api_key_configured || Boolean(p.api_key)),
-    )
-  ) {
-    return chosen;
+  const enabledList = config.providers.filter((p) => p.enabled !== false);
+  const def = (config.default_provider || "").trim().toLowerCase();
+  if (def) {
+    const matchWithKey = enabledList.find(
+      (p) => p.type === def && (p.api_key_configured || p.api_key),
+    );
+    if (matchWithKey) return matchWithKey.type;
   }
-  const firstWithKey = config.providers.find(
-    (p) => p.api_key_configured || Boolean(p.api_key),
-  );
-  return firstWithKey?.type || chosen || config.providers[0].type;
-});
-
-const orderedChain = computed(() => {
-  const def = activeDefaultProvider.value;
-  if (!def) return config.providers;
-  const primary = config.providers.filter((p) => p.type === def);
-  const rest = config.providers.filter((p) => p.type !== def);
-  return [...primary, ...rest];
+  const firstWithKey = enabledList.find((p) => p.api_key_configured || p.api_key);
+  if (firstWithKey) return firstWithKey.type;
+  return "";
 });
 
 function isDefault(type: string): boolean {
-  return activeDefaultProvider.value === type;
+  const cur = (config.default_provider || activeDefaultProvider.value || "").toLowerCase();
+  return cur !== "" && cur === type.toLowerCase();
 }
 
-function setDefaultProvider(type: string) {
-  config.default_provider = type;
-}
+const orderedChainText = computed(() => {
+  const enabled = config.providers.filter((p) => p.enabled !== false);
+  if (enabled.length === 0) return "";
+  const def = (config.default_provider || activeDefaultProvider.value || "").toLowerCase();
+  const primary = enabled.filter((p) => p.type === def);
+  const rest = enabled.filter((p) => p.type !== def);
+  return [...primary, ...rest].map((p) => p.name || providerLabel(p.type)).join(" → ");
+});
 
-function onProviderTypeChange(idx: number) {
-  const p = config.providers[idx];
-  if (p && !config.default_provider) {
-    config.default_provider = p.type;
-  }
-}
-
-function toggleExpand(idx: number) {
-  expanded[idx] = !expanded[idx];
-}
-
-function moveProvider(idx: number, delta: number) {
-  const target = idx + delta;
-  if (target < 0 || target >= config.providers.length) return;
-  const copy = [...config.providers];
-  const [item] = copy.splice(idx, 1);
-  copy.splice(target, 0, item);
-  config.providers = copy;
-  const prevExpA = expanded[idx] ?? false;
-  const prevExpB = expanded[target] ?? false;
-  expanded[idx] = prevExpB;
-  expanded[target] = prevExpA;
-}
-
-function addProvider() {
-  const used = new Set(config.providers.map((p) => p.type));
-  const nextType: WebSearchProviderConfig["type"] =
-    PROVIDER_OPTIONS.find((o) => !used.has(o.value))?.value ?? "bocha";
-  const idx = config.providers.length;
-  config.providers.push({
-    type: nextType,
-    api_key: "",
-    api_key_configured: false,
-    quota_limit: DEFAULT_QUOTA_LIMIT,
-    subscribed_at: null,
-    proxy_id: null,
-    expires_at: null,
+const filteredRows = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase();
+  return config.providers.filter((p) => {
+    if (statusFilter.value === "enabled" && p.enabled === false) return false;
+    if (statusFilter.value === "disabled" && p.enabled !== false) return false;
+    if (statusFilter.value === "missing_key" && (p.api_key_configured || p.api_key)) return false;
+    if (!q) return true;
+    const hay = `${p.name || ""} ${providerLabel(p.type)} ${p.type} ${resolvedEndpoint(p)}`.toLowerCase();
+    return hay.includes(q);
   });
-  if (!config.default_provider) {
-    config.default_provider = nextType;
-  }
-  expanded[idx] = true;
+});
+
+const availableProviderOptions = computed(() => {
+  const used = new Set(config.providers.map((p) => p.type));
+  return PROVIDER_OPTIONS.filter((opt) => !used.has(opt.value));
+});
+
+const detailRow = computed(() => {
+  if (!detailType.value) return null;
+  return config.providers.find((p) => p.type === detailType.value) || null;
+});
+
+function applyResponse(data: WebSearchEmulationConfig) {
+  config.enabled = Boolean(data.enabled);
+  config.providers = (data.providers || []).map((p) => ({
+    ...p,
+    enabled: p.enabled !== false,
+    api_key: "",
+    proxy_id: p.proxy_id ?? null,
+    quota_limit: p.quota_limit ?? null,
+    subscribed_at: p.subscribed_at ?? null,
+    expires_at: p.expires_at ?? null,
+  }));
+  config.active_default_provider = data.active_default_provider || "";
+  config.default_provider =
+    data.default_provider ||
+    data.active_default_provider ||
+    config.providers[0]?.type ||
+    "";
 }
 
-function removeProvider(idx: number) {
-  const removed = config.providers[idx];
-  config.providers.splice(idx, 1);
-  const newExpanded: Record<number, boolean> = {};
-  const newVisible: Record<number, boolean> = {};
-  for (let i = 0; i < config.providers.length; i++) {
-    const oldIdx = i >= idx ? i + 1 : i;
-    newExpanded[i] = expanded[oldIdx] ?? false;
-    newVisible[i] = apiKeyVisible[oldIdx] ?? false;
-  }
-  Object.keys(expanded).forEach((k) => delete expanded[Number(k)]);
-  Object.keys(apiKeyVisible).forEach((k) => delete apiKeyVisible[Number(k)]);
-  Object.assign(expanded, newExpanded);
-  Object.assign(apiKeyVisible, newVisible);
-  if (removed && config.default_provider === removed.type) {
-    config.default_provider = config.providers[0]?.type ?? "";
-  }
+function buildPayload(
+  nextEnabled: boolean,
+  nextDefault: string,
+  nextProviders: WebSearchProviderConfig[],
+): WebSearchEmulationConfig {
+  const normalizedDefault =
+    nextProviders.some((p) => p.type === nextDefault)
+      ? nextDefault
+      : nextProviders[0]?.type || "";
+  return {
+    enabled: nextEnabled,
+    default_provider: normalizedDefault,
+    providers: nextProviders.map((p) => ({
+      type: p.type,
+      name: (p.name || "").trim() || undefined,
+      base_url: (p.base_url || "").trim() || undefined,
+      enabled: p.enabled !== false,
+      api_key: (p.api_key || "").trim(),
+      api_key_configured: p.api_key_configured,
+      quota_limit: p.quota_limit != null && p.quota_limit > 0 ? Number(p.quota_limit) : null,
+      subscribed_at: p.subscribed_at ?? null,
+      proxy_id: p.proxy_id ?? null,
+      expires_at: p.expires_at ?? null,
+    })),
+  };
 }
 
-function formatSubscribedAt(ts: number | null): string {
-  if (!ts) return "";
-  const d = new Date(ts * 1000);
-  const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(d.getUTCDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function parseSubscribedAt(dateStr: string): number | null {
-  if (!dateStr) return null;
-  return Math.floor(new Date(`${dateStr}T00:00:00Z`).getTime() / 1000);
-}
-
-function quotaPercentage(provider: WebSearchProviderConfig): number {
-  if (!provider.quota_limit || provider.quota_limit <= 0) return 0;
-  return ((provider.quota_used ?? 0) / provider.quota_limit) * 100;
-}
-
-async function copyApiKey(idx: number) {
-  const key = config.providers[idx]?.api_key;
-  if (!key) return;
+async function persist(payload: WebSearchEmulationConfig, successMsg: string) {
+  saving.value = true;
   try {
-    await navigator.clipboard.writeText(key);
-    appStore.showSuccess("已复制 API Key");
-  } catch {
-    appStore.showError("复制失败");
+    const updated = await adminAPI.settings.updateWebSearchEmulationConfig(payload);
+    applyResponse(updated);
+    appStore.showSuccess(successMsg);
+  } catch (err) {
+    appStore.showError(extractApiErrorMessage(err, "保存失败"));
+    throw err;
+  } finally {
+    saving.value = false;
   }
 }
 
-async function resetUsage(idx: number) {
-  const provider = config.providers[idx];
-  if (!provider) return;
+async function loadConfig() {
+  loading.value = true;
   try {
-    await adminAPI.settings.resetWebSearchUsage({
-      provider_type: provider.type,
-    });
-    provider.quota_used = 0;
-    appStore.showSuccess("已重置配额用量");
-  } catch (err: unknown) {
-    appStore.showError(extractApiErrorMessage(err, "重置失败"));
+    const [cfg, proxyRes] = await Promise.all([
+      adminAPI.settings.getWebSearchEmulationConfig(),
+      adminAPI.proxies.list(1, 200).catch(() => ({ items: [] as Proxy[] })),
+    ]);
+    applyResponse(cfg);
+    proxies.value = proxyRes.items || [];
+  } catch (err) {
+    appStore.showError(extractApiErrorMessage(err, "加载联网搜索配置失败"));
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function toggleGlobalEnabled(val: boolean) {
+  const payload = buildPayload(val, config.default_provider || "", config.providers);
+  await persist(payload, val ? "已启用联网搜索路由" : "已停用联网搜索路由");
+}
+
+async function toggleProviderEnabled(row: WebSearchProviderConfig, val: boolean) {
+  const next = config.providers.map((p) =>
+    p.type === row.type ? { ...p, enabled: val } : p,
+  );
+  const payload = buildPayload(config.enabled, config.default_provider || "", next);
+  await persist(payload, val ? "已启用渠道" : "已停用渠道");
+}
+
+async function setDefaultProvider(type: string) {
+  const payload = buildPayload(config.enabled, type, config.providers);
+  await persist(payload, `已设为默认首选：${providerLabel(type)}`);
+}
+
+async function moveRow(type: string, delta: number) {
+  const idx = rowIndex(type);
+  const target = idx + delta;
+  if (idx < 0 || target < 0 || target >= config.providers.length) return;
+  const next = [...config.providers];
+  const [item] = next.splice(idx, 1);
+  next.splice(target, 0, item);
+  const payload = buildPayload(config.enabled, config.default_provider || "", next);
+  await persist(payload, "已调整顺位");
+}
+
+function openDetailDialog(row: WebSearchProviderConfig) {
+  detailType.value = row.type;
+  detailTestResult.value = null;
+  showDetailDialog.value = true;
+}
+
+function switchDetailToEdit() {
+  if (!detailRow.value) return;
+  const row = detailRow.value;
+  showDetailDialog.value = false;
+  openEditDialog(row);
+}
+
+function openCreateDialog() {
+  if (availableProviderOptions.value.length === 0) {
+    appStore.showInfo("全部支持的搜索厂商均已添加，请直接编辑现有渠道");
+    return;
+  }
+  editingType.value = null;
+  formKeyVisible.value = false;
+  const firstType = availableProviderOptions.value[0].value;
+  form.type = firstType;
+  form.name = providerLabel(firstType);
+  form.base_url = "";
+  form.api_key = "";
+  form.api_key_configured = false;
+  form.quota_limit = "";
+  form.subscribed_at = "";
+  form.expires_at = "";
+  form.proxy_id = null;
+  form.enabled = true;
+  form.is_default = config.providers.length === 0 || firstType === "deepseek";
+  showFormDialog.value = true;
+}
+
+function openEditDialog(row: WebSearchProviderConfig) {
+  editingType.value = row.type;
+  formKeyVisible.value = false;
+  form.type = row.type;
+  form.name = row.name || providerLabel(row.type);
+  form.base_url = row.base_url || "";
+  form.api_key = "";
+  form.api_key_configured = row.api_key_configured;
+  form.quota_limit = row.quota_limit != null && row.quota_limit > 0 ? row.quota_limit : "";
+  form.subscribed_at = formatDateInput(row.subscribed_at);
+  form.expires_at = formatDateInput(row.expires_at);
+  form.proxy_id = row.proxy_id ?? null;
+  form.enabled = row.enabled !== false;
+  form.is_default = isDefault(row.type);
+  showFormDialog.value = true;
+}
+
+function onFormTypeChange() {
+  if (!editingType.value) {
+    form.name = providerLabel(form.type);
+  }
+}
+
+function closeFormDialog() {
+  showFormDialog.value = false;
+  editingType.value = null;
+}
+
+async function submitForm() {
+  const limitNum =
+    form.quota_limit !== "" && Number(form.quota_limit) > 0
+      ? Number(form.quota_limit)
+      : null;
+  const entry: WebSearchProviderConfig = {
+    type: form.type,
+    name: form.name.trim() || providerLabel(form.type),
+    base_url: form.base_url.trim() || undefined,
+    enabled: form.enabled,
+    api_key: form.api_key.trim(),
+    api_key_configured: form.api_key_configured || Boolean(form.api_key.trim()),
+    quota_limit: limitNum,
+    subscribed_at: parseDateInput(form.subscribed_at),
+    expires_at: parseDateInput(form.expires_at),
+    proxy_id: form.proxy_id ?? null,
+  };
+
+  let nextProviders: WebSearchProviderConfig[];
+  if (editingType.value) {
+    nextProviders = config.providers.map((p) =>
+      p.type === editingType.value ? entry : p,
+    );
+  } else {
+    nextProviders = [...config.providers, entry];
+  }
+
+  let nextDefault = config.default_provider || "";
+  if (form.is_default) {
+    nextDefault = entry.type;
+  } else if (editingType.value && nextDefault === editingType.value) {
+    nextDefault = nextProviders.find((p) => p.enabled !== false)?.type || nextProviders[0]?.type || "";
+  }
+
+  const nextEnabled = editingType.value ? config.enabled : config.enabled || Boolean(entry.api_key);
+  const payload = buildPayload(nextEnabled, nextDefault, nextProviders);
+  await persist(payload, editingType.value ? "渠道已更新" : "渠道已添加");
+  closeFormDialog();
+}
+
+function confirmDelete(row: WebSearchProviderConfig) {
+  deleteTarget.value = row;
+  showDeleteDialog.value = true;
+}
+
+async function executeDelete() {
+  if (!deleteTarget.value) return;
+  const targetType = deleteTarget.value.type;
+  const nextProviders = config.providers.filter((p) => p.type !== targetType);
+  const nextDefault =
+    config.default_provider === targetType
+      ? nextProviders[0]?.type || ""
+      : config.default_provider || "";
+  const payload = buildPayload(config.enabled, nextDefault, nextProviders);
+  await persist(payload, "渠道已删除");
+  showDeleteDialog.value = false;
+  deleteTarget.value = null;
+  if (detailType.value === targetType) {
+    showDetailDialog.value = false;
+    detailType.value = null;
+  }
+}
+
+async function handleResetUsage(type: string) {
+  try {
+    await adminAPI.settings.resetWebSearchUsage({ provider_type: type });
+    const target = config.providers.find((p) => p.type === type);
+    if (target) target.quota_used = 0;
+    appStore.showSuccess("已重置配额计数");
+  } catch (err) {
+    appStore.showError(extractApiErrorMessage(err, "重置用量失败"));
   }
 }
 
@@ -647,68 +1181,39 @@ function openTestDialog(providerType: string) {
 }
 
 async function runTest() {
+  const q = testQuery.value.trim();
+  if (!q) return;
   testLoading.value = true;
   testResult.value = null;
   try {
     testResult.value = await adminAPI.settings.testWebSearchEmulation(
-      testQuery.value.trim() || "2026 AI Agent 最新进展",
+      q,
       testProvider.value || undefined,
     );
-  } catch (err: unknown) {
-    appStore.showError(extractApiErrorMessage(err, "测试失败"));
+  } catch (err) {
+    appStore.showError(extractApiErrorMessage(err, "检索测试失败"));
   } finally {
     testLoading.value = false;
   }
 }
 
-async function loadConfig() {
-  loading.value = true;
+async function runDetailTest() {
+  if (!detailRow.value) return;
+  const q = detailTestQuery.value.trim();
+  if (!q) return;
+  detailTestLoading.value = true;
+  detailTestResult.value = null;
   try {
-    const [resp, proxiesResp] = await Promise.all([
-      adminAPI.settings.getWebSearchEmulationConfig(),
-      adminAPI.proxies.list().catch(() => ({ items: [] as Proxy[] })),
-    ]);
-    if (resp) {
-      config.enabled = resp.enabled || false;
-      config.default_provider = resp.default_provider || resp.active_default_provider || "";
-      config.active_default_provider = resp.active_default_provider || "";
-      config.providers = resp.providers || [];
-    }
-    proxies.value = proxiesResp.items || [];
-  } catch (err: unknown) {
-    appStore.showError(extractApiErrorMessage(err, "加载配置失败"));
+    detailTestResult.value = await adminAPI.settings.testWebSearchEmulation(
+      q,
+      detailRow.value.type,
+    );
+  } catch (err) {
+    appStore.showError(extractApiErrorMessage(err, "检索测试失败"));
   } finally {
-    loading.value = false;
+    detailTestLoading.value = false;
   }
 }
 
-async function saveConfig() {
-  saving.value = true;
-  try {
-    const providers = config.providers.map((p) => ({
-      ...p,
-      quota_limit: Number(p.quota_limit) > 0 ? Number(p.quota_limit) : null,
-    }));
-    const saved = await adminAPI.settings.updateWebSearchEmulationConfig({
-      enabled: config.enabled,
-      default_provider: config.default_provider || providers[0]?.type || "",
-      providers,
-    });
-    if (saved) {
-      config.enabled = saved.enabled || false;
-      config.default_provider = saved.default_provider || saved.active_default_provider || "";
-      config.active_default_provider = saved.active_default_provider || "";
-      config.providers = saved.providers || [];
-    }
-    appStore.showSuccess("联网搜索路由配置已保存");
-  } catch (err: unknown) {
-    appStore.showError(extractApiErrorMessage(err, "保存失败"));
-  } finally {
-    saving.value = false;
-  }
-}
-
-onMounted(() => {
-  void loadConfig();
-});
+onMounted(loadConfig);
 </script>
