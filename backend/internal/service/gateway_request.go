@@ -724,7 +724,7 @@ func StripEmptyTextBlocks(body []byte) []byte {
 	}
 
 	var messages []any
-	if err := json.Unmarshal(sliceRawFromBody(body, msgsRes), &messages); err != nil {
+	if err := decodeOpenAIJSONUseNumber(sliceRawFromBody(body, msgsRes), &messages); err != nil {
 		return body
 	}
 
@@ -759,10 +759,10 @@ func StripEmptyTextBlocks(body []byte) []byte {
 	return out
 }
 
-// isClaude55SignedThinkingModel identifies models (including Fable/Mythos 5.2) whose default thinking mode
+// isClaude55SignedThinkingModel identifies models (including Claude 5.6) whose default thinking mode
 // requires signed history to survive protocol conversion and request filtering.
 func isClaude55SignedThinkingModel(model string) bool {
-	return claude.IsOpus55(model) || claude.IsSonnet55(model) || claude.IsHaiku55(model) || claude.IsFable52(model) || claude.IsMythos52(model)
+	return claude.PreservesThinkingSignatures(model)
 }
 
 // Normalize on/off requests to the confirmed model's supported modes.
@@ -798,6 +798,26 @@ func normalizeAndValidateClaude55Request(body []byte, model string) ([]byte, err
 func validateClaude55Request(body []byte, model string) error {
 	if !isClaude55SignedThinkingModel(model) {
 		return nil
+	}
+	if claude.Claude56ModelID(model) != "" {
+		for _, field := range []string{"top_k", "thinking.budget_tokens"} {
+			if res := gjson.GetBytes(body, field); res.Exists() && res.Type != gjson.Null {
+				return fmt.Errorf("%s does not support %s; omit it", model, field)
+			}
+		}
+		// API version 2023-06-01 still accepts the default temperature or top_p.
+		temperature, topP := gjson.GetBytes(body, "temperature"), gjson.GetBytes(body, "top_p")
+		hasTemperature := temperature.Exists() && temperature.Type != gjson.Null
+		hasTopP := topP.Exists() && topP.Type != gjson.Null
+		if hasTemperature && (temperature.Type != gjson.Number || temperature.Float() != 1) {
+			return fmt.Errorf("%s does not support non-default temperature", model)
+		}
+		if hasTopP && (topP.Type != gjson.Number || topP.Float() != 0.99) {
+			return fmt.Errorf("%s does not support non-default top_p", model)
+		}
+		if hasTemperature && hasTopP {
+			return fmt.Errorf("%s does not allow temperature and top_p together; omit both", model)
+		}
 	}
 	isSonnet55 := claude.IsSonnet55(model)
 	isHaiku55 := claude.IsHaiku55(model)
@@ -888,7 +908,7 @@ func validateClaude55Request(body []byte, model string) error {
 // 策略 (anthropic-strict only)：
 //   - 当 thinking.type 不是 "enabled"/"adaptive"：移除所有 thinking 相关块
 //   - 当 thinking.type 是 "enabled"/"adaptive"：移除缺失/无效 signature 的 thinking 块（避免 400）
-//   - 对要求签名历史完整的 5.5 模型，一旦有无效块，移除历史中的全部 thinking 块
+//   - 对要求签名历史完整的模型，一旦有无效块，移除历史中的全部 thinking 块
 func FilterThinkingBlocks(body []byte, mappedModel string) []byte {
 	if !ShouldPreFilterThinkingBlocks(mappedModel) {
 		return body
@@ -1389,7 +1409,7 @@ func thinkingBlocksNeedFiltering(body []byte, alwaysThinking bool) (needs, decid
 
 func filterThinkingBlocksDecoded(body []byte, alwaysThinking bool) []byte {
 	var req map[string]any
-	if err := json.Unmarshal(body, &req); err != nil {
+	if err := decodeOpenAIJSONUseNumber(body, &req); err != nil {
 		return body
 	}
 
@@ -1599,8 +1619,10 @@ func ApplyThinkingEnabledFallback(effort *string, body []byte, mappedModel strin
 }
 
 // NormalizeGLMOpenAIReasoningEffort rewrites OpenAI Chat Completions
-// reasoning_effort values to the model's native scale. GLM-5.3 also accepts low.
+// reasoning_effort values to the GLM native scale used by z.ai: high/max
+// (plus native low on forced-thinking 3-tier models like glm-5.3/5.3-flash/5.4).
 // Known namespaced GLM-5.3 mappings follow the same policy as their bare names.
+// It only applies to glm-* mapped models and leaves all other providers untouched.
 func NormalizeGLMOpenAIReasoningEffort(body []byte, mappedModel string) ([]byte, bool) {
 	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(mappedModel)), "glm-") && !isGLM53Model(mappedModel) {
 		return body, false
@@ -1617,7 +1639,7 @@ func NormalizeGLMOpenAIReasoningEffort(body []byte, mappedModel string) ([]byte,
 	}
 
 	mapped := normalizeGLMOpenAIReasoningEffort(raw)
-	if isGLM53Model(mappedModel) && mapped == "high" && normalizeEffortToken(raw) == "low" {
+	if isGLMThreeTierForcedThinkingModel(mappedModel) && mapped == "high" && normalizeEffortToken(raw) == "low" {
 		mapped = "low"
 	}
 	if mapped == "" || mapped == raw {
@@ -1641,6 +1663,16 @@ func isGLM53Model(model string) bool {
 	return model == "glm-5.3" || model == "glm-5.3-flash"
 }
 
+func isGLMThreeTierForcedThinkingModel(model string) bool {
+	normalized := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model)), "z-ai/")
+	switch normalized {
+	case "glm-5.3", "glm-5.3-flash", "glm-5.3-flashx", "glm-5.4":
+		return true
+	default:
+		return strings.HasPrefix(normalized, "glm-5.3-") || strings.HasPrefix(normalized, "glm-5.4-")
+	}
+}
+
 func normalizeGLMOpenAIReasoningEffort(raw string) string {
 	value := normalizeEffortToken(raw)
 	if value == "" {
@@ -1658,10 +1690,11 @@ func normalizeGLMOpenAIReasoningEffort(raw string) string {
 }
 
 // NormalizeGLM53AnthropicThinking maps explicit client thinking effort onto the
-// GLM-5.3 Anthropic-compatible scale. Requests without an effort or thinking
-// preference are left unchanged so the upstream default remains in effect.
+// GLM-5.3 / GLM-5.4 Anthropic-compatible scale (low / high / max). Requests
+// without an effort or thinking preference are left unchanged so the upstream
+// default remains in effect.
 func NormalizeGLM53AnthropicThinking(body []byte, mappedModel string) ([]byte, bool) {
-	if !isGLM53Model(mappedModel) {
+	if !isGLMThreeTierForcedThinkingModel(mappedModel) {
 		return body, false
 	}
 

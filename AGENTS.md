@@ -4,7 +4,9 @@
 - `main` 是我们自己仓库的主分支；用户所说的 Master 指这一主分支。
 - 除非用户明确要求，不为新功能或修复另建分支或 worktree。
 - 完成修改并验证后，提交到 `main` 并推送到 `gaotk/main`，不要长期留下未提交改动。
-- 自有仓库是 `gaotk`（`https://github.com/OmMaBaMiHong/gaotk.git`）；`origin` 是开源上游，用于拉取更新，日常代码不要推到 `origin`。
+- 自有仓库是 `gaotk`（`https://github.com/OmMaBaMiHong/gaotk.git`）；`origin` 是开源上游（`https://github.com/Wei-Shaw/sub2api.git`），仅用于拉取更新（推送 URL 已锁死为 `DISABLED_UPSTREAM_DO_NOT_PUSH`），严禁将任何代码推到 `origin`。
+- **上游同步与业务演进铁律（2026-12-30 用户拍板）**：每次修改本项目前必须先 `git fetch origin --tags` 并合并上游 `origin/main` 最新代码，同时 100% 保留本地/GaoTK 自有业务改动（如 `tokencenter` 报价与渠道目录、`Composite` 复合模型池自动调度、跨分组「联网搜索路由组」）；所有自有业务改造直接落在 `main` 并推送到 `gaotk/main`。
+- **一把 Key 统一承载铁律**：用户仅凭一把中转站 `sk-...` Key 即可调用多模态模型与中转站「联网搜索路由组」（`POST /v1/web_search`，后台统一配置 Bocha/Tavily/Exa/Brave 多源配额容灾，按调用用户 Key 扣费）。
 - 删除已有代码前，先确认待删除版本已提交并推送，可以追溯。
 - 用户要求归并旧工作区时，逐一提交并合入所有自有旧分支的独立改动，不能只处理当前目录；验证无遗漏并推送 main 后再清理分支引用。
 - 保留未纳入 Git 的本地运行凭据和数据，不因清理分支中断正在运行的本地环境。
