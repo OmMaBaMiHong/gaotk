@@ -466,3 +466,24 @@ func TestGatewayRoutesOpenAICountTokensPathIsRegistered(t *testing.T) {
 	router.ServeHTTP(w, req)
 	require.NotEqual(t, http.StatusNotFound, w.Code)
 }
+
+func TestGatewayRoutesWebSearchAllowsCompositeAndOpenAIGroups(t *testing.T) {
+	prev := service.GetWebSearchManager()
+	service.SetWebSearchManager(nil)
+	t.Cleanup(func() { service.SetWebSearchManager(prev) })
+
+	for _, platform := range []string{service.PlatformComposite, service.PlatformOpenAI} {
+		router := newGatewayRoutesTestRouter(platform)
+		for _, path := range []string{"/v1/web_search", "/web_search"} {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"query":"DeepSeek Search"}`))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+
+			router.ServeHTTP(w, req)
+			require.NotEqual(t, http.StatusNotFound, w.Code, "platform=%s path=%s", platform, path)
+			require.NotContains(t, w.Body.String(), "Web Search API is not supported for this platform")
+			require.Equal(t, http.StatusServiceUnavailable, w.Code, "platform=%s path=%s body=%s", platform, path, w.Body.String())
+			require.Contains(t, w.Body.String(), "web_search_routing_unavailable")
+		}
+	}
+}
