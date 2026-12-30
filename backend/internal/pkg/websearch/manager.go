@@ -469,6 +469,19 @@ func (m *Manager) ResetUsage(ctx context.Context, providerType string) error {
 
 // --- Provider factory ---
 
+// HasAvailableProviders reports whether at least one provider is configured and not expired.
+func (m *Manager) HasAvailableProviders() bool {
+	if m == nil {
+		return false
+	}
+	for _, cfg := range m.configs {
+		if m.isProviderAvailable(cfg) {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Manager) buildProvider(cfg ProviderConfig, client *http.Client) Provider {
 	switch cfg.Type {
 	case braveProviderName:
@@ -479,6 +492,8 @@ func (m *Manager) buildProvider(cfg ProviderConfig, client *http.Client) Provide
 		return NewExaProvider(cfg.APIKey, client)
 	case searchAPIProviderName:
 		return NewSearchAPIProvider(cfg.APIKey, client)
+	case bochaProviderName:
+		return NewBochaProvider(cfg.APIKey, client)
 	default:
 		slog.Warn("websearch: unknown provider type, falling back to brave",
 			"type", cfg.Type)

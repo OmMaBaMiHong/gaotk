@@ -69,7 +69,15 @@ func (h *GatewayHandler) WebSearch(c *gin.Context) {
 		return
 	}
 
-	if apiKey.Group == nil || apiKey.Group.Platform != "grok" {
+	isGrokGroup := apiKey.Group != nil && apiKey.Group.Platform == "grok"
+	if apiKey.Group == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{
+			"type":    "invalid_request_error",
+			"message": "group required",
+		}})
+		return
+	}
+	if isXSearch && !isGrokGroup {
 		c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{
 			"type":    "invalid_request_error",
 			"message": searchLabel + " is only supported for grok groups",
@@ -88,8 +96,12 @@ func (h *GatewayHandler) WebSearch(c *gin.Context) {
 		return
 	}
 
+	estimateModel := "web-search"
+	if isGrokGroup {
+		estimateModel = "grok-" + strings.ReplaceAll(searchLabel, "_", "-")
+	}
 	// 余额模式在途预留（与计费同口径估算；计费任务扣减余额缓存后才释放）。
-	inflightDone, inflightErr := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, service.InflightEstimateRequest{Model: "grok-" + strings.ReplaceAll(searchLabel, "_", "-"), Kind: service.InflightEstimatePerRequest, SearchCalls: 1})
+	inflightDone, inflightErr := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, service.InflightEstimateRequest{Model: estimateModel, Kind: service.InflightEstimatePerRequest, SearchCalls: 1})
 	if inflightErr != nil {
 		status, code, message, retryAfter := billingErrorDetails(inflightErr)
 		if retryAfter > 0 {
@@ -102,7 +114,7 @@ func (h *GatewayHandler) WebSearch(c *gin.Context) {
 
 	subject, _ := middleware2.GetAuthSubjectFromContext(c)
 	reqLog := requestLogger(c, "handler.gateway.web_search")
-	// Audit user search query before upstream Grok web_search traffic.
+	// Audit user search query before upstream traffic.
 	auditBody, _ := json.Marshal(map[string]any{
 		"messages": []map[string]any{{
 			"role": "user", "content": req.Query,
@@ -123,6 +135,38 @@ func (h *GatewayHandler) WebSearch(c *gin.Context) {
 		}
 		c.JSON(status, gin.H{"error": gin.H{"type": code, "message": msg}})
 		return
+	}
+
+	// Primary path for /v1/web_search: platform multi-vendor routing group (Bocha / Tavily / Exa / Brave / SearchAPI)
+	// accessible to ALL user API keys (including composite groups) and billed to the calling user's key/balance.
+	if !isXSearch {
+		if mgr := service.GetWebSearchManager(); mgr != nil && mgr.HasAvailableProviders() {
+			routedResp, routedProvider, routeErr := mgr.SearchWithBestProvider(c.Request.Context(), websearch.SearchRequest{
+				Query:      req.Query,
+				MaxResults: maxResults,
+			})
+			if routeErr == nil && routedResp != nil {
+				h.recordRoutedWebSearchUsage(c, apiKey, subscription, req.Query, routedProvider, searchLabel)
+				c.JSON(http.StatusOK, gin.H{
+					"query":       req.Query,
+					"results":     routedResp.Results,
+					"provider":    routedProvider,
+					"max_results": maxResults,
+				})
+				return
+			}
+			reqLog.Warn("gateway.web_search.routing_group_failed", zap.Error(routeErr))
+			if !isGrokGroup {
+				c.JSON(http.StatusBadGateway, gin.H{"error": gin.H{"type": "web_search_error", "message": routeErr.Error()}})
+				return
+			}
+		} else if !isGrokGroup {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": gin.H{
+				"type":    "web_search_routing_unavailable",
+				"message": "web search routing group is not configured",
+			}})
+			return
+		}
 	}
 
 	// Use exactly the same scheduling as other requests (SelectAccountWithLoadAwareness handles load, rate limit, sticky, etc.)
@@ -278,6 +322,62 @@ func (h *GatewayHandler) WebSearch(c *gin.Context) {
 		"results":     nativeResp.Results,
 		"provider":    providerName,
 		"max_results": maxResults,
+	})
+}
+
+func (h *GatewayHandler) recordRoutedWebSearchUsage(
+	c *gin.Context,
+	apiKey *service.APIKey,
+	subscription *service.UserSubscription,
+	query string,
+	providerName string,
+	searchLabel string,
+) {
+	userAgent := c.GetHeader("User-Agent")
+	clientIP := ip.GetClientIP(c)
+	inboundEndpoint := GetInboundEndpoint(c)
+	requestPayloadHash := service.HashUsageRequestPayload([]byte(query))
+	quotaPlatform := service.QuotaPlatform(c.Request.Context(), apiKey)
+	searchRequestID := searchLabel + ":" + uuid.NewString()
+	h.submitMandatoryUsageRecordTask(c.Request.Context(), func(ctx context.Context) {
+		carrier, err := h.gatewayService.ResolveBillingCarrierAccount(ctx, apiKey.Group)
+		if err != nil {
+			logger.L().With(
+				zap.String("component", "handler.gateway.web_search"),
+				zap.Int64("user_id", apiKey.User.ID),
+				zap.Int64("api_key_id", apiKey.ID),
+				zap.String("provider", providerName),
+			).Error("gateway.web_search.resolve_billing_carrier_failed", zap.Error(err))
+			return
+		}
+		if err := h.gatewayService.RecordUsage(ctx, &service.RecordUsageInput{
+			Result: &service.ForwardResult{
+				RequestID:     searchRequestID,
+				Model:         "web-search",
+				UpstreamModel: providerName,
+				SearchCount:   1,
+				Duration:      0,
+			},
+			APIKey:             apiKey,
+			User:               apiKey.User,
+			Account:            carrier,
+			Subscription:       subscription,
+			InboundEndpoint:    inboundEndpoint,
+			UpstreamEndpoint:   "websearch:" + providerName,
+			UserAgent:          userAgent,
+			IPAddress:          clientIP,
+			RequestPayloadHash: requestPayloadHash,
+			SkipAccountQuota:   true,
+			APIKeyService:      h.apiKeyService,
+			QuotaPlatform:      quotaPlatform,
+		}); err != nil {
+			logger.L().With(
+				zap.String("component", "handler.gateway.web_search"),
+				zap.Int64("user_id", apiKey.User.ID),
+				zap.Int64("api_key_id", apiKey.ID),
+				zap.String("provider", providerName),
+			).Error("gateway.web_search.record_usage_failed", zap.Error(err))
+		}
 	})
 }
 

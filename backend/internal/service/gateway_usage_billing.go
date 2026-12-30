@@ -54,6 +54,7 @@ type RecordUsageInput struct {
 	RequestPayloadHash string             // 请求体语义哈希，用于降低 request_id 误复用时的静默误去重风险
 	ForceCacheBilling  bool               // 强制缓存计费：将 input_tokens 转为 cache_read 计费（用于粘性会话切换）
 	CyberBlocked       bool               // 上游安全策略/Safeguard 命中：写入 request_type=cyber
+	SkipAccountQuota   bool               // 由平台路由组（如跨分组 /v1/web_search）承接时跳过上游账号配额/统计/last_used
 	APIKeyService      APIKeyQuotaUpdater // 可选：用于更新API Key配额
 	QuotaPlatform      string             // user×platform 配额计量平台：handler 在请求 ctx 内经 QuotaPlatform() 算定后传入（后扣运行在 worker 池 background ctx 上，取不到 ForcePlatform）
 
@@ -157,6 +158,7 @@ type postUsageBillingParams struct {
 	AccountRateMultiplier float64
 	APIKeyService         APIKeyQuotaUpdater
 	Platform              string // 来自 APIKey 关联 Group 的平台标识
+	SkipAccountQuota      bool   // 平台路由组承接时跳过上游账号配额与 last_used 更新
 	// SimpleModeKeyRateLimitOnly opts the request into the simple-mode billing
 	// path that records only API-key 5h/1d/7d window usage. It must not trigger
 	// balance, subscription, account, platform, or lifetime-key-quota effects.
@@ -216,7 +218,7 @@ func (p *postUsageBillingParams) shouldUpdateRateLimits() bool {
 }
 
 func (p *postUsageBillingParams) shouldUpdateAccountQuota() bool {
-	return p.Cost.TotalCost > 0 && p.Account.SupportsAccountQuota() && p.Account.HasAnyQuotaLimit()
+	return !p.SkipAccountQuota && p.Account != nil && p.Cost.TotalCost > 0 && p.Account.SupportsAccountQuota() && p.Account.HasAnyQuotaLimit()
 }
 
 // postUsageBilling is the legacy fallback billing path used when the unified
@@ -467,7 +469,9 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	}
 
 	if result == nil || !result.Applied {
-		deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
+		if !p.SkipAccountQuota && p.Account != nil {
+			deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
+		}
 		return false, nil
 	}
 
@@ -501,7 +505,9 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 				logger.LegacyPrintf("service.gateway", "Warning: invalidate simple-mode api key rate-limit cache failed for key %d: %v", p.APIKey.ID, err)
 			}
 		}
-		deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
+		if !p.SkipAccountQuota && p.Account != nil {
+			deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
+		}
 		return
 	}
 
@@ -517,7 +523,9 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 		deps.billingCacheService.QueueUpdateAPIKeyRateLimitUsage(p.APIKey.ID, p.Cost.ActualCost)
 	}
 
-	deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
+	if !p.SkipAccountQuota && p.Account != nil {
+		deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
+	}
 
 	// Redis is updated before returning so subsequent preflight checks observe the
 	// charge. Without the batch flusher, persist inline with the usage task (in a
@@ -779,6 +787,7 @@ func (s *GatewayService) RecordUsage(ctx context.Context, input *RecordUsageInpu
 		RequestPayloadHash: input.RequestPayloadHash,
 		ForceCacheBilling:  input.ForceCacheBilling,
 		CyberBlocked:       input.CyberBlocked,
+		SkipAccountQuota:   input.SkipAccountQuota,
 		APIKeyService:      input.APIKeyService,
 		QuotaPlatform:      input.QuotaPlatform,
 		ChannelUsageFields: input.ChannelUsageFields,
@@ -801,6 +810,7 @@ type recordUsageCoreInput struct {
 	RequestPayloadHash string
 	ForceCacheBilling  bool
 	CyberBlocked       bool
+	SkipAccountQuota   bool
 	APIKeyService      APIKeyQuotaUpdater
 	QuotaPlatform      string
 	ChannelUsageFields
@@ -919,8 +929,12 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	// 强制缓存计费：将 input_tokens 转为 cache_read_input_tokens
 	// 用于粘性会话切换时的特殊计费处理
 	if input.ForceCacheBilling && result.Usage.InputTokens > 0 {
+		var acctID int64
+		if account != nil {
+			acctID = account.ID
+		}
 		logger.LegacyPrintf("service.gateway", "force_cache_billing: %d input_tokens → cache_read_input_tokens (account=%d)",
-			result.Usage.InputTokens, account.ID)
+			result.Usage.InputTokens, acctID)
 		result.Usage.CacheReadInputTokens += result.Usage.InputTokens
 		result.Usage.InputTokens = 0
 	}
@@ -976,13 +990,16 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	}
 
 	// 创建使用日志
-	accountRateMultiplier := account.BillingRateMultiplier()
+	accountRateMultiplier := 1.0
+	if account != nil {
+		accountRateMultiplier = account.BillingRateMultiplier()
+	}
 	usageLog := s.buildRecordUsageLog(ctx, input, result, apiKey, user, account, subscription,
 		requestedModel, multiplier, imageMultiplier, accountRateMultiplier, billingType, cacheTTLOverridden, cost)
 
 	// 计算账号统计定价费用（使用最终上游模型匹配自定义规则）。纯存储费不是一次模型请求，
 	// 账号统计成本回落 total_cost（官方存储价）。
-	if apiKey.GroupID != nil && !isCacheStorageOnlyResult(result) {
+	if !input.SkipAccountQuota && account != nil && apiKey.GroupID != nil && !isCacheStorageOnlyResult(result) {
 		applyAccountStatsCost(ctx, usageLog, s.channelService, s.billingService,
 			account.ID, *apiKey.GroupID, result.UpstreamModel, result.Model,
 			// Anthropic's input_tokens excludes cache_read and cache_creation (billed separately);
@@ -998,7 +1015,9 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly {
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.gateway")
 		logger.LegacyPrintf("service.gateway", "[SIMPLE MODE] Usage recorded (not billed): user=%d, tokens=%d", usageLog.UserID, usageLog.TotalTokens())
-		s.deferredService.ScheduleLastUsedUpdate(account.ID)
+		if !input.SkipAccountQuota && account != nil {
+			s.deferredService.ScheduleLastUsedUpdate(account.ID)
+		}
 		return nil
 	}
 
@@ -1014,6 +1033,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		AccountRateMultiplier:      accountRateMultiplier,
 		APIKeyService:              input.APIKeyService,
 		Platform:                   quotaPlatform,
+		SkipAccountQuota:           input.SkipAccountQuota,
 		SimpleModeKeyRateLimitOnly: simpleModeKeyRateLimitOnly,
 	}, s.billingDeps(), s.usageBillingRepo)
 
@@ -1578,10 +1598,16 @@ func (s *GatewayService) buildRecordUsageLog(
 	durationMs := int(result.Duration.Milliseconds())
 	requestID := resolveUsageBillingRequestID(ctx, result.RequestID)
 	sentModel := upstreamSentModel(result.Model, result.UpstreamModel)
+	var accountID int64
+	var accountPlatform string
+	if account != nil {
+		accountID = account.ID
+		accountPlatform = account.Platform
+	}
 	if result.geminiImageOutputObserved && result.ImageCount > 0 && result.Usage.ImageOutputTokens <= 0 &&
 		cost != nil && cost.BillingMode == string(BillingModeToken) {
 		slog.Warn("gemini_image_output_tokens_missing",
-			"account_id", account.ID,
+			"account_id", accountID,
 			"request_id", requestID,
 			"sent_model", sentModel,
 			"image_count", result.ImageCount,
@@ -1590,8 +1616,8 @@ func (s *GatewayService) buildRecordUsageLog(
 	}
 	if result.UpstreamResponseModelConflict {
 		slog.Warn("upstream_response_model_conflict",
-			"platform", account.Platform,
-			"account_id", account.ID,
+			"platform", accountPlatform,
+			"account_id", accountID,
 			"request_id", requestID,
 			"sent_model", sentModel,
 			"selected_response_model", strings.TrimSpace(result.UpstreamResponseModel),
@@ -1600,7 +1626,7 @@ func (s *GatewayService) buildRecordUsageLog(
 	usageLog := &UsageLog{
 		UserID:                   user.ID,
 		APIKeyID:                 apiKey.ID,
-		AccountID:                account.ID,
+		AccountID:                accountID,
 		RequestID:                requestID,
 		UpstreamRequestID:        usageUpstreamRequestIDPtr(account, result.UpstreamHeaders, false),
 		Model:                    result.Model,
@@ -1682,4 +1708,32 @@ func optionalSubscriptionID(subscription *UserSubscription) *int64 {
 		return &subscription.ID
 	}
 	return nil
+}
+
+// ResolveBillingCarrierAccount returns an existing Account row to satisfy the
+// usage_logs.account_id foreign key when a platform-level routing group (such as
+// cross-group POST /v1/web_search via WebSearchManager) serves a request without
+// selecting an upstream LLM account. Callers must set SkipAccountQuota: true so
+// the carrier account's quota, stats cost, and last_used timestamp are untouched.
+func (s *GatewayService) ResolveBillingCarrierAccount(ctx context.Context, group *Group) (*Account, error) {
+	if s == nil || s.accountRepo == nil {
+		return nil, errors.New("account repository unavailable")
+	}
+	if group != nil && group.ID > 0 {
+		if accounts, err := s.accountRepo.ListByGroup(ctx, group.ID); err == nil && len(accounts) > 0 {
+			for i := range accounts {
+				if accounts[i].Status == StatusActive {
+					acct := accounts[i]
+					return &acct, nil
+				}
+			}
+			acct := accounts[0]
+			return &acct, nil
+		}
+	}
+	if accounts, err := s.accountRepo.ListSchedulable(ctx); err == nil && len(accounts) > 0 {
+		acct := accounts[0]
+		return &acct, nil
+	}
+	return nil, errors.New("no carrier account available for usage log billing")
 }

@@ -41,6 +41,7 @@ var validProviderTypes = map[string]bool{
 	websearch.ProviderTypeTavily:    true,
 	websearch.ProviderTypeExa:       true,
 	websearch.ProviderTypeSearchAPI: true,
+	websearch.ProviderTypeBocha:     true,
 }
 
 func validateWebSearchConfig(cfg *WebSearchEmulationConfig) error {

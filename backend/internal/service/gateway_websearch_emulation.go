@@ -43,6 +43,11 @@ func SetWebSearchManager(m *websearch.Manager) {
 	webSearchManagerPtr.Store(m)
 }
 
+// GetWebSearchManager returns the global websearch.Manager routing group (goroutine-safe).
+func GetWebSearchManager() *websearch.Manager {
+	return webSearchManagerPtr.Load()
+}
+
 func getWebSearchManager() *websearch.Manager {
 	return webSearchManagerPtr.Load()
 }
