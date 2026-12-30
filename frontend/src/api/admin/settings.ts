@@ -1597,11 +1597,14 @@ export async function updateBetaPolicySettings(
 
 export type WebSearchProviderType =
   | "deepseek"
+  | "google"
+  | "serper"
   | "bocha"
   | "tavily"
   | "exa"
   | "brave"
-  | "searchapi";
+  | "searchapi"
+  | "duckduckgo";
 
 export interface WebSearchProviderConfig {
   type: WebSearchProviderType;

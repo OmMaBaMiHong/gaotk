@@ -110,9 +110,12 @@ func (d *DeepSeekProvider) searchViaChatFallback(ctx context.Context, base, quer
 		maxResults, query,
 	)
 	chatPayload := map[string]any{
-		"model":       "deepseek-chat",
+		"model":       "deepseek-flash",
 		"stream":      false,
 		"temperature": 0.1,
+		"tools": []map[string]any{
+			{"type": "deepseek_web_search"},
+		},
 		"messages": []map[string]string{
 			{"role": "user", "content": prompt},
 		},
@@ -201,8 +204,8 @@ func parseDeepSeekSearchResponse(body []byte, maxResults int) ([]SearchResult, e
 		if title == "" && url == "" {
 			continue
 		}
-		snippet := firstNonEmptyString(item.ContentSummary, item.Summary, item.Snippet, item.Content)
-		pageAge := firstNonEmptyString(item.PublishedAt, item.Date, item.PageAge)
+		snippet := firstNonEmptyString(item.Summary, item.ContentSummary, item.Snippet, item.Content)
+		pageAge := firstNonEmptyString(item.Date, item.PublishedAt, item.PageAge)
 		results = append(results, SearchResult{
 			URL:     url,
 			Title:   title,
@@ -238,16 +241,19 @@ type deepseekSearchRequest struct {
 }
 
 type deepseekSearchItem struct {
-	Title          string `json:"title"`
-	Name           string `json:"name"`
-	URL            string `json:"url"`
-	Snippet        string `json:"snippet"`
-	Summary        string `json:"summary"`
-	ContentSummary string `json:"content_summary"`
-	Content        string `json:"content"`
-	PublishedAt    string `json:"published_at"`
-	Date           string `json:"date"`
-	PageAge        string `json:"page_age"`
+	Title          string  `json:"title"`
+	Name           string  `json:"name"`
+	URL            string  `json:"url"`
+	Snippet        string  `json:"snippet"`
+	Summary        string  `json:"summary"`
+	ContentSummary string  `json:"content_summary"`
+	Content        string  `json:"content"`
+	PublishedAt    string  `json:"published_at"`
+	Date           string  `json:"date"`
+	PageAge        string  `json:"page_age"`
+	RerankScore    float64 `json:"rerank_score"`
+	Authority      int     `json:"authority"`
+	SiteName       string  `json:"site_name"`
 }
 
 type deepseekSearchResponse struct {

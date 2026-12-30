@@ -155,12 +155,18 @@
               <span
                 class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium"
                 :class="
-                  row.api_key_configured || row.api_key
+                  isRowReady(row)
                     ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
                     : 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
                 "
               >
-                {{ row.api_key_configured || row.api_key ? "Key 已配置" : "未配 Key" }}
+                {{
+                  !providerMeta(row.type).requiresKey
+                    ? "免 Key · 免费"
+                    : row.api_key_configured || row.api_key
+                      ? "Key 已配置"
+                      : "未配 Key"
+                }}
               </span>
               <span class="text-xs text-gray-500 dark:text-gray-400">
                 {{ proxyName(row.proxy_id) }}
@@ -227,7 +233,7 @@
               <button
                 type="button"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-emerald-600 disabled:opacity-30 dark:hover:bg-dark-700 dark:hover:text-emerald-400"
-                :disabled="!config.enabled || row.enabled === false || !(row.api_key_configured || row.api_key)"
+                :disabled="!config.enabled || row.enabled === false || !isRowReady(row)"
                 @click="openTestDialog(row.type)"
               >
                 <Icon name="play" size="sm" />
@@ -335,12 +341,18 @@
               <span
                 class="rounded-full px-2 py-0.5 font-medium"
                 :class="
-                  detailRow.api_key_configured || detailRow.api_key
+                  isRowReady(detailRow)
                     ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
                     : 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
                 "
               >
-                {{ detailRow.api_key_configured || detailRow.api_key ? "Key 已配置" : "未配 Key" }}
+                {{
+                  !providerMeta(detailRow.type).requiresKey
+                    ? "免 Key · 免费"
+                    : detailRow.api_key_configured || detailRow.api_key
+                      ? "Key 已配置"
+                      : "未配 Key"
+                }}
               </span>
               <span class="text-gray-600 dark:text-gray-300">{{ proxyName(detailRow.proxy_id) }}</span>
             </div>
@@ -401,7 +413,7 @@
                 detailTestLoading ||
                 !config.enabled ||
                 detailRow.enabled === false ||
-                !(detailRow.api_key_configured || detailRow.api_key)
+                !isRowReady(detailRow)
               "
               @click="runDetailTest"
             >
@@ -520,10 +532,18 @@
             <input
               v-model="form.api_key"
               :type="formKeyVisible ? 'text' : 'password'"
-              class="input w-full pr-14 font-mono text-sm"
-              :placeholder="form.api_key_configured ? '已配置，留空保持不变' : '请输入 API Key'"
+              :disabled="!providerMeta(form.type).requiresKey"
+              class="input w-full pr-14 font-mono text-sm disabled:opacity-60"
+              :placeholder="
+                !providerMeta(form.type).requiresKey
+                  ? '免费公网搜索无需配置 API Key'
+                  : form.api_key_configured
+                    ? '已配置，留空保持不变'
+                    : '请输入 API Key'
+              "
             />
             <button
+              v-if="providerMeta(form.type).requiresKey"
               type="button"
               class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
               @click="formKeyVisible = !formKeyVisible"
@@ -710,6 +730,7 @@ interface ProviderMeta {
   label: string;
   defaultBaseUrl: string;
   defaultPath: string;
+  requiresKey: boolean;
 }
 
 const PROVIDER_META: ProviderMeta[] = [
@@ -718,36 +739,63 @@ const PROVIDER_META: ProviderMeta[] = [
     label: "DeepSeek Search",
     defaultBaseUrl: "https://api.deepseek.com",
     defaultPath: "/v1/tools/search",
+    requiresKey: true,
+  },
+  {
+    value: "google",
+    label: "Google Gemini Search",
+    defaultBaseUrl: "https://generativelanguage.googleapis.com",
+    defaultPath: "/v1beta/models/gemini-2.5-flash:generateContent",
+    requiresKey: true,
+  },
+  {
+    value: "serper",
+    label: "Google Serper",
+    defaultBaseUrl: "https://google.serper.dev",
+    defaultPath: "/search",
+    requiresKey: true,
   },
   {
     value: "bocha",
     label: "Bocha (博查 AI)",
     defaultBaseUrl: "https://api.bochaai.com",
     defaultPath: "/v1/web-search",
+    requiresKey: true,
   },
   {
     value: "tavily",
     label: "Tavily",
     defaultBaseUrl: "https://api.tavily.com",
     defaultPath: "/search",
+    requiresKey: true,
   },
   {
     value: "exa",
     label: "Exa",
     defaultBaseUrl: "https://api.exa.ai",
     defaultPath: "/search",
+    requiresKey: true,
   },
   {
     value: "brave",
     label: "Brave Search",
     defaultBaseUrl: "https://api.search.brave.com",
     defaultPath: "/res/v1/web/search",
+    requiresKey: true,
   },
   {
     value: "searchapi",
-    label: "SearchApi",
+    label: "SearchApi (Google)",
     defaultBaseUrl: "https://www.searchapi.io",
     defaultPath: "/api/v1/search",
+    requiresKey: true,
+  },
+  {
+    value: "duckduckgo",
+    label: "免费公网搜索 (Bing / DuckDuckGo)",
+    defaultBaseUrl: "https://www.bing.com",
+    defaultPath: "/search?format=rss",
+    requiresKey: false,
   },
 ];
 
@@ -837,6 +885,14 @@ function providerLabel(type: string): string {
   return PROVIDER_META_MAP[type as WebSearchProviderType]?.label || type;
 }
 
+function isRowReady(row: WebSearchProviderConfig): boolean {
+  return Boolean(
+    !providerMeta(row.type).requiresKey ||
+      row.api_key_configured ||
+      row.api_key,
+  );
+}
+
 function resolvedEndpoint(row: WebSearchProviderConfig): string {
   const meta = providerMeta(row.type);
   const custom = (row.base_url || "").trim().replace(/\/+$/, "");
@@ -886,13 +942,22 @@ const activeDefaultProvider = computed(() => {
   const enabledList = config.providers.filter((p) => p.enabled !== false);
   const def = (config.default_provider || "").trim().toLowerCase();
   if (def) {
-    const matchWithKey = enabledList.find(
-      (p) => p.type === def && (p.api_key_configured || p.api_key),
+    const matchKeyed = enabledList.find(
+      (p) =>
+        p.type === def &&
+        providerMeta(p.type).requiresKey &&
+        (p.api_key_configured || p.api_key),
     );
-    if (matchWithKey) return matchWithKey.type;
+    if (matchKeyed) return matchKeyed.type;
   }
-  const firstWithKey = enabledList.find((p) => p.api_key_configured || p.api_key);
-  if (firstWithKey) return firstWithKey.type;
+  const firstKeyed = enabledList.find(
+    (p) =>
+      providerMeta(p.type).requiresKey &&
+      (p.api_key_configured || p.api_key),
+  );
+  if (firstKeyed) return firstKeyed.type;
+  const firstFree = enabledList.find((p) => !providerMeta(p.type).requiresKey);
+  if (firstFree) return firstFree.type;
   return "";
 });
 
@@ -915,7 +980,7 @@ const filteredRows = computed(() => {
   return config.providers.filter((p) => {
     if (statusFilter.value === "enabled" && p.enabled === false) return false;
     if (statusFilter.value === "disabled" && p.enabled !== false) return false;
-    if (statusFilter.value === "missing_key" && (p.api_key_configured || p.api_key)) return false;
+    if (statusFilter.value === "missing_key" && isRowReady(p)) return false;
     if (!q) return true;
     const hay = `${p.name || ""} ${providerLabel(p.type)} ${p.type} ${resolvedEndpoint(p)}`.toLowerCase();
     return hay.includes(q);
@@ -1060,7 +1125,7 @@ function openCreateDialog() {
   const firstType = availableProviderOptions.value[0].value;
   form.type = firstType;
   form.name = providerLabel(firstType);
-  form.base_url = "";
+  form.base_url = providerMeta(firstType).defaultBaseUrl;
   form.api_key = "";
   form.api_key_configured = false;
   form.quota_limit = "";
@@ -1077,7 +1142,7 @@ function openEditDialog(row: WebSearchProviderConfig) {
   formKeyVisible.value = false;
   form.type = row.type;
   form.name = row.name || providerLabel(row.type);
-  form.base_url = row.base_url || "";
+  form.base_url = (row.base_url || "").trim() || providerMeta(row.type).defaultBaseUrl;
   form.api_key = "";
   form.api_key_configured = row.api_key_configured;
   form.quota_limit = row.quota_limit != null && row.quota_limit > 0 ? row.quota_limit : "";
@@ -1092,6 +1157,7 @@ function openEditDialog(row: WebSearchProviderConfig) {
 function onFormTypeChange() {
   if (!editingType.value) {
     form.name = providerLabel(form.type);
+    form.base_url = providerMeta(form.type).defaultBaseUrl;
   }
 }
 
@@ -1108,9 +1174,9 @@ async function submitForm() {
   const entry: WebSearchProviderConfig = {
     type: form.type,
     name: form.name.trim() || providerLabel(form.type),
-    base_url: form.base_url.trim() || undefined,
+    base_url: form.base_url.trim() || providerMeta(form.type).defaultBaseUrl,
     enabled: form.enabled,
-    api_key: form.api_key.trim(),
+    api_key: providerMeta(form.type).requiresKey ? form.api_key.trim() : "",
     api_key_configured: form.api_key_configured || Boolean(form.api_key.trim()),
     quota_limit: limitNum,
     subscribed_at: parseDateInput(form.subscribed_at),

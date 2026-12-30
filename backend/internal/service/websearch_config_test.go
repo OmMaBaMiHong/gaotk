@@ -28,12 +28,26 @@ func TestValidateWebSearchConfig_Valid(t *testing.T) {
 }
 
 func TestValidateWebSearchConfig_TooManyProviders(t *testing.T) {
-	cfg := &WebSearchEmulationConfig{Providers: make([]WebSearchProviderConfig, 11)}
+	cfg := &WebSearchEmulationConfig{Providers: make([]WebSearchProviderConfig, 17)}
 	for i := range cfg.Providers {
 		cfg.Providers[i] = WebSearchProviderConfig{Type: "brave"}
 	}
 	err := validateWebSearchConfig(cfg)
 	require.ErrorContains(t, err, "too many providers")
+}
+
+func TestNormalizeAndSeedWebSearchConfig(t *testing.T) {
+	seeded := normalizeAndSeedWebSearchConfig(&WebSearchEmulationConfig{
+		Providers: []WebSearchProviderConfig{
+			{Type: websearch.ProviderTypeBocha, APIKey: ""},
+		},
+	})
+	require.True(t, seeded.Enabled)
+	require.Equal(t, websearch.ProviderTypeDeepSeek, seeded.DefaultProvider)
+	require.Equal(t, websearch.ProviderTypeDuckDuckGo, seeded.ResolvedDefaultProvider())
+	require.Equal(t, "https://api.deepseek.com", seeded.Providers[0].BaseURL)
+	require.Equal(t, "https://api.bochaai.com", seeded.Providers[1].BaseURL)
+	require.Equal(t, "https://www.bing.com", seeded.Providers[2].BaseURL)
 }
 
 func TestValidateWebSearchConfig_InvalidType(t *testing.T) {

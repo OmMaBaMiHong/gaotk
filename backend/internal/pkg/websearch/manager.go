@@ -123,6 +123,9 @@ func (m *Manager) SearchWithBestProvider(ctx context.Context, req SearchRequest)
 		pref = m.defaultProvider
 	}
 	selected = prioritizePreferredProvider(selected, pref)
+	if !strings.EqualFold(pref, ProviderTypeDuckDuckGo) {
+		selected = demoteProvider(selected, ProviderTypeDuckDuckGo)
+	}
 
 	for _, cfg := range selected {
 		allowed, incremented := m.tryReserveQuota(ctx, cfg)
@@ -276,11 +279,30 @@ func prioritizePreferredProvider(candidates []ProviderConfig, preferred string) 
 	return out
 }
 
+func demoteProvider(candidates []ProviderConfig, target string) []ProviderConfig {
+	if len(candidates) <= 1 {
+		return candidates
+	}
+	head := make([]ProviderConfig, 0, len(candidates))
+	var tail []ProviderConfig
+	for _, c := range candidates {
+		if strings.EqualFold(c.Type, target) {
+			tail = append(tail, c)
+		} else {
+			head = append(head, c)
+		}
+	}
+	if len(tail) == 0 || len(head) == 0 {
+		return candidates
+	}
+	return append(head, tail...)
+}
+
 func (m *Manager) isProviderAvailable(cfg ProviderConfig) bool {
 	if cfg.Enabled != nil && !*cfg.Enabled {
 		return false
 	}
-	if cfg.APIKey == "" {
+	if ProviderRequiresAPIKey(cfg.Type) && strings.TrimSpace(cfg.APIKey) == "" {
 		return false
 	}
 	if cfg.ExpiresAt != nil && time.Now().Unix() > *cfg.ExpiresAt {
@@ -413,6 +435,9 @@ func (m *Manager) TestSearch(ctx context.Context, req SearchRequest) (*SearchRes
 		pref = m.defaultProvider
 	}
 	ordered := prioritizePreferredProvider(m.configs, pref)
+	if !strings.EqualFold(pref, ProviderTypeDuckDuckGo) {
+		ordered = demoteProvider(ordered, ProviderTypeDuckDuckGo)
+	}
 	var failures []error
 	for _, cfg := range ordered {
 		if !m.isProviderAvailable(cfg) {
@@ -543,6 +568,12 @@ func (m *Manager) buildProvider(cfg ProviderConfig, client *http.Client) Provide
 	switch cfg.Type {
 	case deepseekProviderName:
 		return NewDeepSeekProvider(cfg.APIKey, cfg.BaseURL, client)
+	case ProviderTypeGoogle:
+		return NewGoogleGeminiProvider(cfg.APIKey, cfg.BaseURL, client)
+	case ProviderTypeSerper:
+		return NewSerperProvider(cfg.APIKey, cfg.BaseURL, client)
+	case ProviderTypeDuckDuckGo:
+		return NewFreeWebProvider(cfg.BaseURL, client)
 	case bochaProviderName:
 		bp := NewBochaProvider(cfg.APIKey, client)
 		if u := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/"); u != "" {

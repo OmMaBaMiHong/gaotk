@@ -5978,11 +5978,14 @@
                         v-model="provider.type"
                         :options="[
                           { value: 'deepseek', label: 'DeepSeek Search' },
+                          { value: 'google', label: 'Google Gemini Search' },
+                          { value: 'serper', label: 'Google Serper' },
                           { value: 'bocha', label: 'Bocha (博查 AI)' },
                           { value: 'tavily', label: 'Tavily' },
                           { value: 'exa', label: 'Exa' },
                           { value: 'brave', label: 'Brave Search' },
-                          { value: 'searchapi', label: 'SearchApi' },
+                          { value: 'searchapi', label: 'SearchApi (Google)' },
+                          { value: 'duckduckgo', label: '免费公网搜索 (Bing / DuckDuckGo)' },
                         ]"
                         class="w-36"
                         @click.stop

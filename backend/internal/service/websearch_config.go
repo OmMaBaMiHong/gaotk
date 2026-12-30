@@ -23,9 +23,20 @@ type WebSearchEmulationConfig struct {
 	Providers             []WebSearchProviderConfig `json:"providers"`
 }
 
+func isWebSearchProviderUsable(p WebSearchProviderConfig) bool {
+	if p.Enabled != nil && !*p.Enabled {
+		return false
+	}
+	if !websearch.ProviderRequiresAPIKey(p.Type) {
+		return true
+	}
+	return strings.TrimSpace(p.APIKey) != "" || p.APIKeyConfigured
+}
+
 // ResolvedDefaultProvider returns the effective primary provider type.
-// Prefers DefaultProvider when it matches a provider with a configured key;
-// falls back to the first provider with a key, then the first listed provider.
+// Prefers DefaultProvider when it matches a usable keyed provider (or duckduckgo explicitly
+// when no keyed provider is usable); falls back to the first usable keyed provider,
+// then the first usable keyless provider, then the first enabled provider.
 func (c *WebSearchEmulationConfig) ResolvedDefaultProvider() string {
 	if c == nil || len(c.Providers) == 0 {
 		return ""
@@ -36,13 +47,25 @@ func (c *WebSearchEmulationConfig) ResolvedDefaultProvider() string {
 	def := strings.ToLower(strings.TrimSpace(c.DefaultProvider))
 	if def != "" {
 		for _, p := range c.Providers {
-			if strings.EqualFold(p.Type, def) && isEnabled(p) && (p.APIKey != "" || p.APIKeyConfigured) {
+			if strings.EqualFold(p.Type, def) && isWebSearchProviderUsable(p) && websearch.ProviderRequiresAPIKey(p.Type) {
 				return p.Type
 			}
 		}
 	}
 	for _, p := range c.Providers {
-		if isEnabled(p) && (p.APIKey != "" || p.APIKeyConfigured) {
+		if isWebSearchProviderUsable(p) && websearch.ProviderRequiresAPIKey(p.Type) {
+			return p.Type
+		}
+	}
+	if def == websearch.ProviderTypeDuckDuckGo {
+		for _, p := range c.Providers {
+			if p.Type == websearch.ProviderTypeDuckDuckGo && isWebSearchProviderUsable(p) {
+				return p.Type
+			}
+		}
+	}
+	for _, p := range c.Providers {
+		if isWebSearchProviderUsable(p) {
 			return p.Type
 		}
 	}
@@ -59,6 +82,55 @@ func (c *WebSearchEmulationConfig) ResolvedDefaultProvider() string {
 		}
 	}
 	return c.Providers[0].Type
+}
+
+// normalizeAndSeedWebSearchConfig fills default base URLs on every provider and seeds
+// DeepSeek Search (placeholder for key) + free keyless public search (Bing/DuckDuckGo)
+// when no usable provider is configured yet.
+func normalizeAndSeedWebSearchConfig(cfg *WebSearchEmulationConfig) *WebSearchEmulationConfig {
+	if cfg == nil {
+		cfg = &WebSearchEmulationConfig{}
+	}
+	hasUsable := false
+	hasDDG := false
+	hasDeepSeek := false
+	hasKeyedBocha := false
+	for i := range cfg.Providers {
+		if strings.TrimSpace(cfg.Providers[i].BaseURL) == "" {
+			cfg.Providers[i].BaseURL = websearch.DefaultBaseURL(cfg.Providers[i].Type)
+		}
+		if cfg.Providers[i].Type == websearch.ProviderTypeDuckDuckGo {
+			hasDDG = true
+		}
+		if cfg.Providers[i].Type == websearch.ProviderTypeDeepSeek {
+			hasDeepSeek = true
+		}
+		if cfg.Providers[i].Type == websearch.ProviderTypeBocha && (strings.TrimSpace(cfg.Providers[i].APIKey) != "" || cfg.Providers[i].APIKeyConfigured) {
+			hasKeyedBocha = true
+		}
+		if isWebSearchProviderUsable(cfg.Providers[i]) {
+			hasUsable = true
+		}
+	}
+	if !hasUsable && !hasDDG {
+		cfg.Enabled = true
+		if !hasDeepSeek {
+			cfg.Providers = append([]WebSearchProviderConfig{{
+				Type:    websearch.ProviderTypeDeepSeek,
+				Name:    "DeepSeek Search",
+				BaseURL: websearch.DefaultBaseURL(websearch.ProviderTypeDeepSeek),
+			}}, cfg.Providers...)
+		}
+		if cfg.DefaultProvider == "" || (cfg.DefaultProvider == websearch.ProviderTypeBocha && !hasKeyedBocha) {
+			cfg.DefaultProvider = websearch.ProviderTypeDeepSeek
+		}
+		cfg.Providers = append(cfg.Providers, WebSearchProviderConfig{
+			Type:    websearch.ProviderTypeDuckDuckGo,
+			Name:    "免费公网搜索 (Bing / DuckDuckGo)",
+			BaseURL: websearch.DefaultBaseURL(websearch.ProviderTypeDuckDuckGo),
+		})
+	}
+	return cfg
 }
 
 // WebSearchProviderConfig describes a single search provider (DeepSeek, Bocha, Brave, Tavily, Exa or SearchApi).
@@ -78,15 +150,18 @@ type WebSearchProviderConfig struct {
 
 // --- Validation ---
 
-const maxWebSearchProviders = 10
+const maxWebSearchProviders = 16
 
 var validProviderTypes = map[string]bool{
-	websearch.ProviderTypeDeepSeek:  true,
-	websearch.ProviderTypeBocha:     true,
-	websearch.ProviderTypeTavily:    true,
-	websearch.ProviderTypeExa:       true,
-	websearch.ProviderTypeBrave:     true,
-	websearch.ProviderTypeSearchAPI: true,
+	websearch.ProviderTypeDeepSeek:   true,
+	websearch.ProviderTypeGoogle:     true,
+	websearch.ProviderTypeSerper:     true,
+	websearch.ProviderTypeBocha:      true,
+	websearch.ProviderTypeTavily:     true,
+	websearch.ProviderTypeExa:        true,
+	websearch.ProviderTypeBrave:      true,
+	websearch.ProviderTypeSearchAPI:  true,
+	websearch.ProviderTypeDuckDuckGo: true,
 }
 
 func validateWebSearchConfig(cfg *WebSearchEmulationConfig) error {
@@ -163,9 +238,9 @@ func (s *SettingService) loadWebSearchConfigFromDB() (*WebSearchEmulationConfig,
 
 	raw, err := s.settingRepo.GetValue(dbCtx, SettingKeyWebSearchEmulationConfig)
 	if err != nil {
-		// Missing key is the normal first-boot state: return empty disabled config.
+		// Missing key is the normal first-boot state: seed default DeepSeek + free public search fallback.
 		if errors.Is(err, ErrSettingNotFound) {
-			cfg := &WebSearchEmulationConfig{}
+			cfg := normalizeAndSeedWebSearchConfig(&WebSearchEmulationConfig{})
 			webSearchEmulationCache.Store(&cachedWebSearchEmulationConfig{
 				config:    cfg,
 				expiresAt: time.Now().Add(webSearchEmulationCacheTTL).UnixNano(),
@@ -178,7 +253,7 @@ func (s *SettingService) loadWebSearchConfigFromDB() (*WebSearchEmulationConfig,
 		})
 		return &WebSearchEmulationConfig{}, err
 	}
-	cfg := parseWebSearchConfigJSON(raw)
+	cfg := normalizeAndSeedWebSearchConfig(parseWebSearchConfigJSON(raw))
 	webSearchEmulationCache.Store(&cachedWebSearchEmulationConfig{
 		config:    cfg,
 		expiresAt: time.Now().Add(webSearchEmulationCacheTTL).UnixNano(),
@@ -205,14 +280,9 @@ func (s *SettingService) SaveWebSearchEmulationConfig(ctx context.Context, cfg *
 		return infraerrors.BadRequest("INVALID_WEB_SEARCH_CONFIG", err.Error())
 	}
 	s.mergeExistingAPIKeys(ctx, cfg)
-
-	// After merge, validate all enabled providers have API keys
-	if cfg.Enabled {
-		for _, p := range cfg.Providers {
-			if p.APIKey == "" {
-				return infraerrors.BadRequest("MISSING_API_KEY",
-					fmt.Sprintf("provider %s has no API key configured", p.Type))
-			}
+	for i := range cfg.Providers {
+		if strings.TrimSpace(cfg.Providers[i].BaseURL) == "" {
+			cfg.Providers[i].BaseURL = websearch.DefaultBaseURL(cfg.Providers[i].Type)
 		}
 	}
 
@@ -370,6 +440,9 @@ func PopulateWebSearchUsage(ctx context.Context, cfg *WebSearchEmulationConfig) 
 
 	for i, p := range cfg.Providers {
 		out.Providers[i] = p
+		if strings.TrimSpace(out.Providers[i].BaseURL) == "" {
+			out.Providers[i].BaseURL = websearch.DefaultBaseURL(p.Type)
+		}
 		out.Providers[i].APIKeyConfigured = p.APIKey != ""
 
 		if mgr != nil {
@@ -406,6 +479,9 @@ func SanitizeWebSearchConfig(ctx context.Context, cfg *WebSearchEmulationConfig)
 
 	for i, p := range cfg.Providers {
 		out.Providers[i] = p
+		if strings.TrimSpace(out.Providers[i].BaseURL) == "" {
+			out.Providers[i].BaseURL = websearch.DefaultBaseURL(p.Type)
+		}
 		out.Providers[i].APIKeyConfigured = p.APIKey != ""
 		out.Providers[i].APIKey = "" // never return the secret
 

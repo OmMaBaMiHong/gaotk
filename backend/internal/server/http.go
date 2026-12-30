@@ -6,6 +6,7 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -63,7 +64,7 @@ func ProvideRouter(
 		}
 		configs := make([]websearch.ProviderConfig, 0, len(cfg.Providers))
 		for _, p := range cfg.Providers {
-			if p.APIKey == "" || (p.Enabled != nil && !*p.Enabled) {
+			if (websearch.ProviderRequiresAPIKey(p.Type) && strings.TrimSpace(p.APIKey) == "") || (p.Enabled != nil && !*p.Enabled) {
 				continue
 			}
 			pc := websearch.ProviderConfig{
